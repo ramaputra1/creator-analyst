@@ -1,0 +1,8 @@
+web/node_modules
+web/dist
+data
+reports
+.venv
+**/__pycache__
+.env
+client_secret*.json

@@ -1,0 +1,46 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+  --surface: #ffffff;
+  --surface-2: #f6f6f4;
+  --text-primary: #191919;
+  --text-secondary: #666666;
+  --grid: #e6e6e3;
+  --axis: #9a9a96;
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --good: #0aac23;
+  --critical: #dc3c3d;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --surface: #191919;
+    --surface-2: #121212;
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --grid: #2c2c2c;
+    --axis: #6b6b6b;
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --series-3: #00a888;
+    --series-4: #d28e05;
+  }
+}
+
+body {
+  background: var(--surface-2);
+  color: var(--text-primary);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+.prose-report h2 { font-size: 1.05rem; font-weight: 600; margin: 1.4rem 0 0.5rem; }
+.prose-report h2:first-child { margin-top: 0; }
+.prose-report p { margin: 0.5rem 0; line-height: 1.6; }
+.prose-report ul, .prose-report ol { margin: 0.5rem 0 0.5rem 1.3rem; line-height: 1.6; }
+.prose-report ul { list-style: disc; }
+.prose-report ol { list-style: decimal; }
+.prose-report strong { font-weight: 600; }

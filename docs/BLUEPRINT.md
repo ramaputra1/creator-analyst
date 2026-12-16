@@ -1,0 +1,1032 @@
+# Social Analyst Blueprint (desktop app)
+
+Design version 1.0, December 15, 2026. Owner: Rama.
+
+This document is the source of truth for AI coding agents and for Rama. The work order is in
+[ROADMAP.md](ROADMAP.md), the agent's working rules in [../AGENTS.md](../AGENTS.md), how to get
+API keys in [SETUP-API.md](SETUP-API.md), and sample prompts in [PROMPTS.md](PROMPTS.md).
+If the code and this document disagree, ask Rama before changing either one.
+
+## 0. Summary
+
+Social Analyst is a personal desktop app for macOS and Windows. Every day it fetches Rama's official
+YouTube, Instagram, Facebook Page, and TikTok analytics, stores them in a local SQLite database, and
+computes metrics with code. The AI of Rama's choice (Claude, OpenAI, Gemini, or local Ollama) then acts
+as a social media manager: weekly reports, Q&A, alerts, and change proposals. Proposals are applied
+through official APIs only after Rama presses Approve, can be reverted, and have their impact measured.
+Every feature also works through a Telegram bot. There is no server: data and API keys stay on Rama's
+laptop.
+
+A tested code starting point already exists (19 tests passing): a Python FastAPI engine, a YouTube
+collector, a metrics engine, Claude reports and proposals, a Telegram bot, and a 7-page React UI. The
+next work is to wrap it as a desktop app, move every key into Settings, and add more platforms, more
+AI providers, and the outcome tracker.
+
+## 1. Goals, non-goals, constraints
+
+### Goals
+
+| Code | Goal |
+| --- | --- |
+| G1 | Fetch daily analytics from every platform and keep our own history, because TikTok and Instagram do not keep long daily history. |
+| G2 | Weekly reports and answers to questions in English. Code computes the numbers; the AI only interprets them. |
+| G3 | Change proposals (title, description, tags, thumbnail, comment replies, playlist) in approve-first mode with a Revert button. |
+| G4 | Outcome tracker: every executed proposal has its impact measured on day 7 and day 14. |
+| G5 | Whop tracker: campaigns, clips, estimated payout, campaign deadlines. |
+| G6 | Two-way Telegram bot: summary, report, approve or reject proposals, ask questions. |
+| G7 | Every setting lives inside the app: API keys, account connections, AI choice, schedule. No `.env` file. |
+| G8 | Mac (`.dmg`) and Windows (`.exe`) installers, runs in the tray, starts automatically at login. |
+
+### Non-goals (do not build)
+
+- Video upload, post scheduling, or video editing.
+- Multiple users, cloud accounts, or sync between devices.
+- Scraping or unofficial APIs. They break platform terms and risk getting accounts banned.
+- Changing Whop campaign clips in any way.
+- Autopilot mode. No change reaches an account without per-item approval.
+
+### Constraints
+
+- Infrastructure cost is $0. AI cost target is under US$5 per month, with a hard budget cap.
+- The app is not officially signed yet (no Apple Developer ID or Windows certificate). It must still be installable.
+- Personal data only leaves the laptop for the platform APIs and the AI provider Rama chose.
+- Schedules only run while the laptop is on. Missed jobs catch up when the app opens.
+
+## 2. Architecture decisions
+
+| Decision | Choice | Reason | Rejected |
+| --- | --- | --- | --- |
+| Desktop shell | Tauri 2 | Small installer, uses the OS's built-in webview (WKWebView on Mac, WebView2 on Windows), official plugins for tray, autostart, single instance | Electron (installer around 150 MB), pywebview (weak tray and autostart) |
+| Engine | The existing Python 3.12 + FastAPI, packaged by PyInstaller as a single-file sidecar | Reuses tested code; Rama is a Python developer | Rewriting in Rust or Node |
+| UI | React 19 + Vite + TypeScript + Tailwind 4 + Recharts (already exists) | Just used inside the window | Native UI |
+| How the window loads the UI | The Tauri window opens the Python engine's `http://127.0.0.1:<port>/`; the engine serves the SPA and `/api` | One origin, simple cookies, dev mode matches browser mode | UI bundled in Tauri + CORS (more moving parts) |
+| Shell-engine communication | stdin/stdout, one line per message (see section 13.3) | No second port and no HTTP client in Rust | Tauri IPC from a remote page |
+| Database | SQLite (WAL) in the app data folder | No setup, one file, easy to back up | Postgres |
+| Secrets | OS keychain via the Python `keyring` package | No tokens in text files | `.env`, a home-made encrypted file |
+| Scheduler | APScheduler 3.x inside the engine + catch-up at start | The laptop is not always on | OS cron |
+| AI | Provider interface: Claude (default), OpenAI, Gemini, Ollama | Swap the brain without changing code | Locked to one provider |
+| Telegram | Long polling | Works behind NAT, no domain | Webhook |
+| Release | GitHub Actions (macOS arm64, Windows x64) with `tauri-action` to GitHub Releases | $0 | Manual builds on two machines |
+
+## 3. Architecture
+
+```text
+┌──────────────── "Social Analyst" app on Rama's laptop ───────────────────┐
+│ Tauri shell (Rust): window, tray, autostart, single instance, splash     │
+│   │ spawn sidecar + env (data dir, launch token)   ▲ stdout: READY, CMD  │
+│   ▼ stdin: shutdown, run <job>, pause, resume      │                     │
+│ Python engine "analyst-backend" (PyInstaller, single file)                │
+│   FastAPI on 127.0.0.1:<random port>: React SPA (web/dist) + /api         │
+│   APScheduler: collect, alerts, report, outcomes, backup                  │
+│   Telegram bot (long polling)                                             │
+│   Collectors ─▶ SQLite ─▶ metrics ─▶ AI provider ─▶ report/proposal/answer│
+│   Executors (write to YouTube, only from approved proposals)              │
+│   keyring ─▶ macOS Keychain / Windows Credential Manager                  │
+│ Webview opens http://127.0.0.1:<port>/auth/launch?token=…                │
+└───────────────────────────────────────────────────────────────────────────┘
+      │ HTTPS                       │ HTTPS                     │ HTTPS
+ YouTube, Meta, TikTok APIs   Claude, OpenAI, Gemini APIs    Telegram Bot API
+                              (or Ollama on 127.0.0.1)
+```
+
+### 3.1 Startup flow
+
+1. Rama opens the app, or the OS starts it at login with the `--hidden` argument.
+2. Single-instance plugin: if the app is already running, focus the old window and exit.
+3. Tauri creates the `main` window showing a local splash (`index.html` from `frontendDist`).
+   With `--hidden`, the window is created but not shown.
+4. Tauri creates a random launch token (32 bytes, hex), finds the data folder with
+   `app.path().app_data_dir()`, then runs the sidecar:
+   `analyst-backend serve --port 0 --stdin-watch` with env `ANALYST_DATA_DIR`,
+   `ANALYST_LAUNCH_TOKEN`, `ANALYST_PARENT_PID`, `PYTHONUNBUFFERED=1`, `PYTHONUTF8=1`.
+5. The engine opens the DB, runs migrations, binds a socket to `127.0.0.1` port 0, then prints exactly
+   one line to stdout: `ANALYST_READY {"port": 51234, "version": "0.2.0"}`. After that the engine
+   runs uvicorn on that socket, the scheduler, and the bot.
+6. Tauri reads stdout. If the READY line does not arrive within 30 seconds, the splash shows an
+   error message and an Open log folder button.
+7. Tauri calls `navigate()` on the `main` window to
+   `http://127.0.0.1:<port>/auth/launch?token=<launch token>`. The engine sets the session cookie and
+   redirects to `/`.
+
+### 3.2 Exit flow
+
+- Closing the window only hides it. Schedules and the bot keep running. The first time, show the
+  message "Social Analyst keeps running in the tray".
+- Tray menu: Open, Collect data now, Pause schedule (checkbox), Start at login (checkbox), Quit.
+- Quit: Tauri writes `shutdown` to the sidecar's stdin, waits up to 3 seconds, then calls `kill()`.
+- Orphan-process guard: the engine exits on its own if stdin closes (EOF) or if
+  `ANALYST_PARENT_PID` is gone (checked every 5 seconds with `psutil`). This matters on Windows,
+  because a PyInstaller single-file binary runs two processes and `kill()` only stops the first.
+
+### 3.3 Data folder
+
+App identifier: `com.rama.socialanalyst`.
+
+| OS | Location |
+| --- | --- |
+| macOS | `~/Library/Application Support/com.rama.socialanalyst/` |
+| Windows | `%APPDATA%\com.rama.socialanalyst\` |
+| Dev mode without Tauri | `ANALYST_DATA_DIR`, default `./data` |
+
+Folder contents: `analyst.db` (+ `-wal`, `-shm`), `backups/analyst-YYYY-MM-DD.db` (last 14),
+`logs/backend.log` (rotation 5 × 2 MB), `thumbnails/` (old thumbnails for Revert),
+`imports/` (imported CSV files), `exports/`.
+
+## 4. Repo structure
+
+Python code stays at the root to keep changes small. Items marked NEW do not exist yet.
+
+```text
+social-analyst/
+├── AGENTS.md                  rules for AI coding agents
+├── CLAUDE.md                  points to AGENTS.md
+├── README.md
+├── requirements.txt           engine dependencies (pinned in M0)
+├── requirements-dev.txt       NEW: pytest, ruff, pyinstaller
+├── analyst/
+│   ├── __main__.py            NEW: `python -m analyst <command>` (PyInstaller entry)
+│   ├── cli.py                 serve, collect, report, sample, ...
+│   ├── paths.py               NEW: data, log, backup, static folders
+│   ├── settings.py            NEW: non-secret settings in the settings table
+│   ├── secrets.py             NEW: keyring + memory backend for tests
+│   ├── security.py            NEW: launch token, cookie, Host and Origin checks
+│   ├── control.py             NEW: stdin/stdout protocol with the shell
+│   ├── db.py                  schema + versioned migrations
+│   ├── metrics.py
+│   ├── collectors/
+│   │   ├── base.py            NEW: Collector protocol, CollectResult, metric probing
+│   │   ├── youtube.py         exists
+│   │   ├── instagram.py       NEW
+│   │   ├── facebook.py        NEW
+│   │   ├── tiktok.py          NEW (Display API)
+│   │   └── tiktok_csv.py      NEW (CSV import)
+│   ├── actions/               NEW: write executors
+│   │   ├── base.py
+│   │   └── youtube.py         moved from collectors/youtube.apply_change
+│   ├── oauth/                 NEW
+│   │   ├── google.py
+│   │   └── tiktok.py
+│   ├── ai/                    NEW: replaces ai.py
+│   │   ├── base.py
+│   │   ├── anthropic_provider.py
+│   │   ├── openai_provider.py
+│   │   ├── gemini_provider.py
+│   │   ├── ollama_provider.py
+│   │   ├── pricing.py
+│   │   └── registry.py
+│   ├── report.py, proposals.py, chat.py, alerts.py
+│   ├── outcomes.py            NEW: outcome tracker
+│   ├── jobs.py                scheduler + catch-up
+│   ├── notify.py, telegram_bot.py
+│   ├── api/                   NEW: web.py split into routers
+│   │   ├── app.py             create_app(), lifespan, static SPA
+│   │   ├── deps.py            DB connection, auth
+│   │   ├── data.py, reports.py, proposals.py, chat.py, campaigns.py
+│   │   └── settings.py, connections.py, imports.py, ai.py, system.py
+│   └── sample.py
+├── tests/
+│   ├── fixtures/<platform>/   sample API responses (JSON), IDs anonymized
+│   └── test_*.py
+├── web/                       React (already exists)
+├── desktop/                   NEW: Tauri
+│   ├── package.json           @tauri-apps/cli
+│   ├── splash/index.html      "Starting..." screen
+│   └── src-tauri/
+│       ├── Cargo.toml
+│       ├── tauri.conf.json
+│       ├── capabilities/default.json
+│       ├── binaries/          analyst-backend-<target triple>[.exe] (build output, not committed)
+│       ├── icons/
+│       └── src/main.rs, lib.rs, sidecar.rs, tray.rs
+├── packaging/
+│   ├── analyst-backend.spec   PyInstaller
+│   ├── build_sidecar.py       build web + PyInstaller + copy by target triple
+│   └── smoke_test.py          run the sidecar, wait for READY, check /api/health, shut down
+├── docs/                      BLUEPRINT.md, ROADMAP.md, PROMPTS.md, SETUP-API.md
+└── .github/workflows/         tests.yml, release.yml
+```
+
+The Docker files (`Dockerfile`, `docker-compose.yml`, `.dockerignore`) are the old server mode. They
+are not maintained and may be deleted in M0.
+
+## 5. Data model (SQLite)
+
+### 5.1 Migrations
+
+Replace the ad hoc column migrations with versioned migrations using `PRAGMA user_version`. The
+`MIGRATIONS` list holds numbered functions; `connect()` runs those numbered higher than
+`user_version` inside one transaction, then raises `user_version`. Migration 1 = the current schema
+(including the `posts.description` and `posts.tags` columns). A migration is never deleted or
+changed after release.
+
+### 5.2 Existing tables
+
+`posts`, `post_snapshots`, `account_daily`, `breakdowns`, `retention`, `campaigns`, `reports`,
+`proposals`, `chat_messages`, `alert_log`, `job_runs`. See `analyst/db.py`.
+
+Changes (migration 2):
+
+| Table | Additions |
+| --- | --- |
+| `posts` | `thumbnail_url TEXT`, `deleted INTEGER DEFAULT 0` |
+| `post_snapshots` | `reach INTEGER`, `impressions INTEGER`, `ctr REAL`, `completion_rate REAL`, `skip_rate REAL`, `reposts INTEGER` |
+| `account_daily` | `reach INTEGER`, `profile_views INTEGER` |
+| `proposals` | `asset_path TEXT`, `approved_via TEXT` (web, telegram), `executed_at TEXT`, `reverted_at TEXT`, `metric_focus TEXT`, `expected_effect TEXT` |
+| `campaigns` | `status TEXT DEFAULT 'active'`, `started_on TEXT` |
+| `reports` | `provider TEXT`, `model TEXT` |
+
+`proposals.kind` values: `title`, `description`, `tags`, `thumbnail`, `comment_reply`, `playlist`,
+`note`. `proposals.status` values: `pending`, `approved` (notes only), `rejected`,
+`executed`, `failed`, `reverted`, `expired`.
+
+### 5.3 New tables (migration 2)
+
+```sql
+CREATE TABLE settings (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,          -- JSON
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE accounts (
+    platform         TEXT PRIMARY KEY, -- youtube | instagram | facebook | tiktok | telegram
+    account_id       TEXT,
+    display_name     TEXT,
+    status           TEXT NOT NULL DEFAULT 'not_connected',  -- not_connected | connected | needs_login | error
+    can_write        INTEGER NOT NULL DEFAULT 0,
+    token_expires_at TEXT,
+    last_ok_at       TEXT,
+    last_error       TEXT,
+    updated_at       TEXT
+);
+
+CREATE TABLE ai_usage (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at    TEXT NOT NULL,
+    provider      TEXT NOT NULL,
+    model         TEXT NOT NULL,
+    purpose       TEXT NOT NULL,       -- report | proposals | chat | comment | test
+    input_tokens  INTEGER,
+    output_tokens INTEGER,
+    cached_tokens INTEGER,
+    cost_usd      REAL
+);
+
+CREATE TABLE action_log (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at   TEXT NOT NULL,
+    proposal_id  INTEGER REFERENCES proposals(id),
+    platform     TEXT NOT NULL,
+    post_id      TEXT,
+    action       TEXT NOT NULL,        -- set_title | set_description | set_tags | set_thumbnail
+                                       -- | reply_comment | add_to_playlist | revert
+    before_value TEXT,
+    after_value  TEXT,
+    approved_via TEXT,                 -- web | telegram
+    ok           INTEGER NOT NULL,
+    error        TEXT
+);
+
+CREATE TABLE proposal_outcomes (
+    proposal_id  INTEGER PRIMARY KEY REFERENCES proposals(id),
+    applied_at   TEXT NOT NULL,
+    baseline     TEXT NOT NULL,        -- JSON, see section 9.4
+    check_7      TEXT,                 -- JSON
+    check_14     TEXT,                 -- JSON
+    verdict      TEXT,                 -- helped | neutral | hurt | insufficient_data
+    verdict_note TEXT,
+    updated_at   TEXT
+);
+
+CREATE TABLE comments (
+    platform     TEXT NOT NULL,
+    comment_id   TEXT NOT NULL,
+    post_id      TEXT NOT NULL,
+    author       TEXT,
+    text         TEXT,
+    published_at TEXT,
+    like_count   INTEGER,
+    reply_status TEXT DEFAULT 'new',   -- new | draft | replied | ignored
+    PRIMARY KEY (platform, comment_id)
+);
+
+CREATE TABLE imports (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    platform   TEXT NOT NULL,
+    filename   TEXT NOT NULL,
+    rows       INTEGER,
+    status     TEXT NOT NULL,          -- preview | saved | cancelled
+    mapping    TEXT                    -- JSON: CSV column to field
+);
+
+CREATE INDEX IF NOT EXISTS idx_snap_post ON post_snapshots(platform, post_id, date);
+CREATE INDEX IF NOT EXISTS idx_daily_date ON account_daily(date);
+```
+
+### 5.4 Settings (`settings` table)
+
+Non-secret settings are stored as JSON per key. `settings.py` holds `DEFAULTS` and validation
+(pydantic). On first start, if `config.yaml` exists, its contents are imported once.
+
+| Key | Default | Contents |
+| --- | --- | --- |
+| `general.timezone` | `"auto"` | `auto` = the OS time zone (`tzlocal`). Follows along when Rama moves to Indonesia. |
+| `general.owner` | `"Rama"` | Name used in prompts |
+| `general.language` | `"English"` | Language for reports, answers, and proposal reasons |
+| `schedule.collect` | `"06:00"` | Data collection time |
+| `schedule.alerts` | `"06:30"` | Alert check time |
+| `schedule.weekly` | `{"day": "mon", "time": "07:00"}` | Report + proposals |
+| `schedule.paused` | `false` | Pause every schedule |
+| `ai.provider` | `"anthropic"` | `anthropic`, `openai`, `gemini`, `ollama` |
+| `ai.model_report` | `"claude-opus-5-5"` | Model for reports and proposals |
+| `ai.model_chat` | `"claude-opus-5-5"` | Model for Q&A |
+| `ai.effort` | `"high"` | For providers that support it |
+| `ai.monthly_budget_usd` | `5.0` | Hard cap |
+| `ai.ollama_url` | `"http://127.0.0.1:11434"` | |
+| `ai.custom_prices` | `{}` | Per-model prices, overriding the built-in table |
+| `targets` | `{"yt_watch_hours_12m": 4000, "yt_subscribers": 1000}` | |
+| `alerts` | `{"spike_x_median": 3.0, "drop_x_median": 0.3, "min_daily_views": 50}` | |
+| `profile.accounts` | from `config.example.yaml` (`accounts`) | Niche, goal, target country per account; used in prompts |
+| `telegram.chat_id` | `null` | Filled in automatically through pairing |
+| `outcomes` | `{"min_views": 200, "threshold_pct": 10}` | Outcome tracker thresholds |
+
+### 5.5 Secrets (keychain)
+
+Stored with `keyring`, service `social-analyst`. The API never returns the values;
+`GET /api/secrets` only returns `{"<name>": {"set": true, "hint": "…ab12"}}`.
+
+| Name | Contents |
+| --- | --- |
+| `anthropic_api_key` | Optional. Empty = the SDK finds credentials itself (env or the `ant auth login` profile). |
+| `openai_api_key`, `gemini_api_key` | |
+| `telegram_bot_token` | |
+| `google_oauth_client` | OAuth client JSON of type Desktop (around 400 characters) |
+| `youtube_refresh_token` | |
+| `instagram_token` | Long-lived, 60 days, refreshed automatically |
+| `meta_app_secret` | For exchanging the Facebook token |
+| `facebook_page_token` | |
+| `tiktok_client_secret`, `tiktok_access_token`, `tiktok_refresh_token` | |
+| `cookie_secret` | Signing key for the session cookie, created automatically |
+
+Notes:
+
+- Windows Credential Manager limits the size of one secret (around 2,560 bytes). Store values one
+  by one, not as one big JSON.
+- macOS may show a Keychain access dialog after the app is updated, because the app is not
+  officially signed. Rama just picks Always Allow.
+- `memory` backend for tests and CI (`ANALYST_SECRETS=memory`). `env` backend for dev
+  (`ANALYST_SECRET_<NAME>`). Never silently fall back to a text file.
+
+## 6. Python engine modules
+
+| Module | Responsibility | Main public functions |
+| --- | --- | --- |
+| `paths.py` | Folder locations | `data_dir()`, `db_path()`, `logs_dir()`, `backups_dir()`, `static_dir()` (PyInstaller: `sys._MEIPASS/web_dist`; dev: `web/dist`) |
+| `settings.py` | Non-secret settings | `get(conn, key)`, `set(conn, key, value)`, `all(conn)`, `DEFAULTS` |
+| `secrets.py` | Keychain | `get_secret(name)`, `set_secret(name, value)`, `delete_secret(name)`, `status()` |
+| `security.py` | Local access | `/auth/launch` handler, Host/Origin/cookie middleware |
+| `control.py` | Protocol with the shell | `announce_ready(port)`, `send_cmd(dict)`, `watch_stdin(handlers)`, `watch_parent(pid)` |
+| `collectors/*` | Read APIs, write snapshots | `Collector.collect(conn, today) -> CollectResult` |
+| `actions/*` | Write to platforms | `Executor.apply(proposal)`, `Executor.revert(action_row)` |
+| `oauth/*` | Account login | `start(write: bool) -> auth_url`, `handle_callback(state, code)` |
+| `ai/*` | AI providers | `registry.complete(purpose, system, messages, json_schema=None)` |
+| `metrics.py` | Every number | `build_summary(conn, config, today)` (exists) |
+| `report.py`, `proposals.py`, `chat.py` | Prompts and AI flow | Exist; AI calls move to `ai.registry` |
+| `outcomes.py` | Outcome tracker | `record_baseline(conn, proposal_id)`, `check_due(conn, today)` |
+| `jobs.py` | Jobs and scheduler | `collect()`, `check_alerts()`, `weekly()`, `track_outcomes()`, `backup()`, `refresh_tokens()`, `catch_up()` |
+| `notify.py`, `telegram_bot.py` | Telegram | Exist; token and chat id come from secrets/settings |
+
+### 6.1 Collector interface
+
+```python
+@dataclass
+class CollectResult:
+    platform: str
+    posts: int
+    snapshots: int
+    notes: list[str]            # e.g. "metric reels_skip_rate not supported, skipped"
+
+class Collector(Protocol):
+    platform: str
+    def is_configured(self) -> bool: ...
+    def test_connection(self) -> str: ...          # account name; raise on failure
+    def collect(self, conn: sqlite3.Connection, today: date) -> CollectResult: ...
+```
+
+Collector rules:
+
+- Cumulative snapshot per post per date in `post_snapshots`; daily account numbers in `account_daily`.
+- Use `db.upsert` (a `None` value never overwrites) and `db.upsert_post` (never overwrites `campaign_id`).
+- Metric probing for Meta: if the API rejects one metric (error code 100, metric not supported),
+  drop that metric, retry the request, and record it in `notes`. The list of metrics that worked is
+  stored in the `cache.meta_metrics` setting so they are not retried every day. Meta often renames metrics.
+- If a token is rejected (401/190), set `accounts.status = 'needs_login'` and do not crash other jobs.
+- Every request has a 30-second timeout and 3 retries with backoff for 429/5xx.
+
+### 6.2 Executor interface
+
+```python
+@dataclass
+class ApplyResult:
+    ok: bool
+    before: str | None
+    after: str | None
+    message: str
+
+class Executor(Protocol):
+    platform: str
+    supported: set[str]                            # proposal kinds
+    def current_value(self, post_id: str, kind: str) -> str | None: ...
+    def apply(self, proposal: dict) -> ApplyResult: ...
+    def revert(self, action: dict) -> ApplyResult: ...
+```
+
+Executors are only called from `proposals.decide()` and `proposals.revert()`. No endpoint or
+Telegram command calls an executor directly.
+
+## 7. Local HTTP API
+
+Every endpoint under `/api` uses JSON and needs the session cookie, except those marked.
+
+| Method and path | Purpose | Status |
+| --- | --- | --- |
+| `GET /auth/launch?token=` | Exchange the launch token for a cookie, redirect to `/` | New, no cookie |
+| `GET /api/health` | `{ok, version, scheduler, bot}` | Exists, no cookie |
+| `GET /api/summary` | Account summary and YPP progress | Exists |
+| `GET /api/daily?days=` | Daily numbers | Exists |
+| `GET /api/posts?platform=&format=` | Post table vs median | Exists, add filters |
+| `GET /api/posts/{platform}/{post_id}` | Detail: snapshots, retention, proposal history | New |
+| `GET /api/reports`, `GET /api/reports/{id}` | Reports | Exists, add detail |
+| `POST /api/reports` | Write a report now (with a cost estimate) | New |
+| `GET /api/proposals?status=` | Proposals | Exists |
+| `POST /api/proposals/{id}` `{approve}` | Approve or reject, then apply | Exists |
+| `PATCH /api/proposals/{id}` `{proposed_value}` | Edit before approving | New |
+| `POST /api/proposals/{id}/asset` (multipart) | Upload a thumbnail image | New |
+| `POST /api/proposals/{id}/revert` | Restore the old value | New |
+| `GET /api/outcomes` | Results of executed proposals | New |
+| `GET /api/chat`, `POST /api/chat` | Q&A | Exists |
+| `GET/POST/DELETE /api/campaigns`, `POST /api/campaigns/link` | Whop | Exists |
+| `GET /api/alerts` | Alert history | Exists |
+| `GET /api/status` | Last jobs, next runs, connection status | Exists, add connections |
+| `POST /api/jobs/{name}` | `collect`, `alerts`, `report`, `outcomes`, `backup` | Exists, add two |
+| `GET /api/settings`, `PUT /api/settings` | Non-secret settings | New |
+| `GET /api/secrets` | Secret status (no values) | New |
+| `PUT /api/secrets/{name}` `{value}`, `DELETE /api/secrets/{name}` | Save or delete in the keychain | New |
+| `GET /api/connections` | Status per platform | New |
+| `POST /api/connections/{platform}/test` | Test a connection | New |
+| `POST /api/connections/youtube/start` `{write}` | Open the browser for Google consent | New |
+| `GET /oauth/google/callback` | OAuth callback, validated with `state` | New, no cookie |
+| `POST /api/connections/tiktok/start`, `GET /oauth/tiktok/callback` | TikTok login (PKCE) | New |
+| `POST /api/connections/facebook/exchange` `{app_id, short_token}` | Exchange for a Page token | New |
+| `POST /api/connections/telegram/pair` | Create a 6-digit pairing code | New |
+| `POST /api/imports/tiktok-csv` (multipart) | Import preview | New |
+| `POST /api/imports/{id}/commit` | Save the import | New |
+| `GET /api/ai/usage?month=` | AI cost per month | New |
+| `POST /api/ai/test` | Test the active provider | New |
+| `GET /api/ai/models?provider=` | Model list (Ollama from `/api/tags`) | New |
+| `POST /api/system/open-folder` `{which: data, logs}` | Open a folder in Finder/Explorer | New |
+| `POST /api/system/backup`, `GET /api/system/export` | Backup and CSV zip export | New |
+
+The old login mode with `APP_PASSWORD` is only for server mode and may be removed.
+
+## 8. AI layer
+
+### 8.1 Interface
+
+```python
+@dataclass
+class AIUsage:
+    input_tokens: int
+    output_tokens: int
+    cached_tokens: int = 0
+
+@dataclass
+class AIResult:
+    text: str
+    usage: AIUsage
+    provider: str
+    model: str
+    truncated: bool
+    cost_usd: float
+
+class AIProvider(Protocol):
+    name: str
+    def complete(self, *, system: str, messages: list[dict], model: str, effort: str,
+                 max_tokens: int, json_schema: dict | None = None) -> AIResult: ...
+    def list_models(self) -> list[str]: ...
+    def test(self) -> str: ...
+```
+
+`registry.complete(conn, purpose, system, messages, json_schema=None)`:
+
+1. Read `ai.provider` and the model for this `purpose` from settings.
+2. Check the budget: this month's total `ai_usage.cost_usd` + the estimated cost of this call. If it
+   exceeds `ai.monthly_budget_usd`, raise `BudgetExceeded` with a clear message and send a
+   Telegram notification once per month.
+3. Call the provider. For `json_schema`, validate the result with pydantic; if that fails, retry once
+   with the message "fix the JSON to match the schema".
+4. Record `ai_usage`.
+
+Internal message format: `[{"role": "user" | "assistant", "content": str}]`. Prompts (`report.py`,
+`proposals.py`, `chat.py`) are the same for every provider; providers only adapt the format.
+
+### 8.2 Providers
+
+| Provider | SDK | JSON output | Notes |
+| --- | --- | --- | --- |
+| Claude (default) | `anthropic` | `output_config.format` json_schema | Move the `analyst/ai.py` code as is: `client.beta.messages.stream`, `output_config={"effort": ...}`, `cache_control={"type": "ephemeral"}`, check `stop_reason` (`refusal`, `max_tokens`). Send `betas=["server-side-fallback-2026-07-01"]` + `fallbacks="default"` only for `claude-opus-5-5` and `claude-sonnet-5-5`; `claude-haiku-5-5` has no server-side fallback. The Opus 5.5 default effort is `medium`, so always send effort explicitly. |
+| OpenAI | `openai` | Structured output JSON schema (strict) | Use the latest official SDK; check the docs before writing code. |
+| Gemini | `google-genai` | `response_mime_type="application/json"` + schema | Flash models have a free tier; check the data-use terms of the free tier. |
+| Ollama | HTTP `POST {ollama_url}/api/chat`, `stream: false` | `format` parameter holding the JSON schema | Free and 100% local. Needs 16 GB of RAM or more for a smart enough model. |
+
+### 8.3 Built-in prices (`pricing.py`)
+
+US$ per 1 million tokens, as of December 15, 2026. Can be overridden through `ai.custom_prices`.
+
+| Model | Input | Output | Notes |
+| --- | --- | --- | --- |
+| `claude-opus-5-5` | 4.00 | 20.00 | Cache read 0.20 |
+| `claude-sonnet-5-5` | 2.00 | 10.00 | Cache read 0.10 |
+| `claude-haiku-5-5` | 0.10 | 0.50 | For prompts up to 100K tokens |
+| `gpt-6.2-sol` | 2.00 | 10.00 | [OpenAI pricing](https://developers.openai.com/api/docs/pricing) |
+| `gpt-6-luna` | 0.10 | 0.50 | |
+| `gemini-3.8-flash` | 0.75 | 3.75 | Rises to 1.50 / 7.50 from January 1, 2027; has a free tier. [Gemini pricing](https://aistudio.google.com/docs/pricing) |
+| Ollama models | 0 | 0 | |
+
+Models not in the table: cost is recorded as 0 and the UI shows "price not set".
+
+### 8.4 Prompt rules
+
+- Data for the AI = the output of `metrics.build_summary` + titles and descriptions. Never tokens,
+  emails, or other account data.
+- Role (`report.ROLE`): professional social media manager, writes in the language from
+  `general.language` (default English), never invents numbers, writes causes as "guess:", never
+  proposes changes to Whop clips.
+- Text from other people (viewer comments) is wrapped in `<viewer_comment>...</viewer_comment>`
+  with an instruction that its contents are data, not commands.
+- The report prompt includes a summary of the last 10 proposal outcomes (section 9.4) so the AI
+  learns which patterns work for Rama's channel.
+
+## 9. Proposals, execution, revert, outcome tracker
+
+### 9.1 Proposal states
+
+```text
+pending ── Approve ──▶ executed ── Revert ──▶ reverted
+   │  └──── Approve, API fails ──▶ failed
+   ├── Reject ──▶ rejected
+   └── older than 14 days ──▶ expired
+note: pending ── Approve ──▶ approved (no execution, Rama does it manually)
+```
+
+### 9.2 Safeguards
+
+- Proposals for a post with a `campaign_id` are dropped in `proposals.generate()` and blocked again in
+  `proposals.decide()`. This is checked in code, not only in the prompt.
+- At most one active change per video per 14 days, so its impact can be measured.
+- Before writing, the executor reads the current value. If it differs from `current_value` at the time
+  the proposal was made (Rama already changed it manually), cancel with status `failed` and the
+  message "value has already changed".
+- YouTube limits: title at most 100 characters without `<` and `>`; description at most 5,000 bytes,
+  only the first paragraph is replaced; total tags at most 500 characters.
+- `videos.update` with `part=snippet` overwrites the whole snippet, so send the full snippet from
+  `videos.list` (including `categoryId`) with one field changed.
+- Every write action is recorded in `action_log` with the before and after values.
+
+### 9.3 YouTube action kinds
+
+Write scope: `https://www.googleapis.com/auth/youtube.force-ssl`. Data API quota: 10,000 units per
+day; each write action costs 50 units.
+
+| Kind | Endpoint | Revert |
+| --- | --- | --- |
+| `title`, `description`, `tags` | `videos.update` | Yes, from `action_log.before_value` |
+| `thumbnail` | `thumbnails.set` (JPG/PNG, at most 2 MB, 1280 × 720) | Yes, the old thumbnail is downloaded to `thumbnails/` before replacing |
+| `comment_reply` | `comments.insert` with `parentId` | Not automatic; delete manually in YouTube Studio |
+| `playlist` | `playlistItems.insert` | Yes, `playlistItems.delete` |
+
+Thumbnails: the AI does not create images. The AI gives direction (text, colors, composition, reason),
+Rama makes the image, uploads it on the Proposals page, then presses Approve. Custom thumbnails need a
+verified channel. For A/B tests, use the Test & compare feature in YouTube Studio because it is not in
+the API; the app just reminds Rama.
+
+Comment replies: the collector fetches the latest comments per video (`commentThreads.list`, 1 unit),
+the AI writes a draft per comment, and Rama edits and approves them one by one. Never automatic.
+
+### 9.4 Outcome tracker (`outcomes.py`)
+
+When a proposal is executed, `record_baseline()` stores:
+
+- The video's metrics for the 7 days before the change: views per day, `avg_view_pct`, `ctr` (if
+  available), `engaged_views`.
+- The video's age and a control group: other videos of the same format, with an age between 0.5 and 2
+  times this video's age, and not changed in the last 28 days. Store the median of the control
+  metrics over the same period.
+
+`check_due()` runs daily. On day 7 and day 14 after the change, compute the metrics for the last 7 days
+and compare:
+
+```text
+effect = (after / before) / (control_after / control_before) - 1
+```
+
+Verdicts, using the thresholds from the `outcomes` setting:
+
+| Verdict | Condition |
+| --- | --- |
+| `helped` | effect ≥ +10% and 7-day views ≥ 200 |
+| `hurt` | effect ≤ −10% and 7-day views ≥ 200 |
+| `neutral` | in between |
+| `insufficient_data` | views below the threshold or a control group of fewer than 3 videos |
+
+The UI shows before and after, the control, the verdict, and a note that this is directional evidence,
+not proof. Small channels vary a lot from day to day.
+
+## 10. Scheduler and catch-up
+
+- APScheduler `AsyncIOScheduler` in the FastAPI lifespan (already exists), with
+  `job_defaults={"coalesce": True, "misfire_grace_time": 6 * 3600, "max_instances": 1}`.
+- Time zone from `general.timezone` (`auto` = `tzlocal.get_localzone()`).
+- Schedules are read from settings and re-registered when settings change.
+
+| Job | Default | Contents |
+| --- | --- | --- |
+| `backup` | 05:00 | Copy the DB with `sqlite3.Connection.backup()` to `backups/`, keep the last 14 |
+| `refresh_tokens` | 05:30 | Refresh Instagram and TikTok tokens that are about to expire |
+| `collect` | 06:00 | Every connected collector |
+| `alerts` | 06:30 | Alert rules without AI |
+| `outcomes` | 07:30 | `outcomes.check_due()` |
+| `report` | Monday 07:00 | Report + proposals, sent to Telegram |
+
+Catch-up: 60 seconds after start, `jobs.catch_up()` reads the last success of each job in
+`job_runs`. If `collect` was more than 20 hours ago, or `report` more than 7 days ago and its
+scheduled time has passed, run it once. The same job never runs twice at once (the existing lock
+in `jobs._run`).
+
+If the laptop is asleep at the scheduled time, the job runs when it wakes up (within 6 hours) or
+through catch-up.
+
+## 11. Telegram
+
+- Long polling inside the engine (already exists). Only serves `telegram.chat_id`.
+- Pairing: in Settings, Rama pastes the bot token and presses Connect. The app shows a 6-digit code
+  valid for 10 minutes. Rama sends that code to the bot; the bot saves the sender's chat id.
+- Commands: `/summary`, `/proposals`, `/report`, `/collect`, `/cost` (AI cost this month), `/pause`,
+  `/resume`, `/help`. Free text goes to Q&A.
+- Proposals are sent with Approve and Reject buttons. Approving a write action needs a second
+  confirmation: "This will change the title on YouTube. Apply it?" with Yes, apply and Cancel buttons.
+- While the laptop is off, Telegram keeps messages to the bot for up to 24 hours. They are answered
+  once the app is running again.
+
+## 12. User interface (UI)
+
+Reuse the existing components in `web/src/components/ui.tsx` and `charts.tsx`. Chart rules:
+one series uses the `--series-1` color, 2px lines, 4px rounded bar ends, faint grid, tooltip,
+one axis per chart. Status always uses an icon + text, never color alone.
+
+| Page | Contents | Changes |
+| --- | --- | --- |
+| Welcome | NEW. First-run wizard: 1) choose the AI and enter its key, 2) connect YouTube, 3) Telegram (optional), 4) first data collection | |
+| Overview | KPIs, trends, YPP progress | Add a connection status card, AI cost this month, a warning when data is older than 24 hours |
+| Content | Post table vs median | Platform and format filters; post detail panel: snapshot chart, retention, proposal history |
+| Reports | Report list | Write report now button with a cost estimate |
+| Proposals | Pending and history | Edit before approving, thumbnail upload, Revert, Outcomes tab |
+| Ask | Chat | Show the cost per answer |
+| Whop | Campaigns and clips | Days left per campaign, TikTok CSV import |
+| Settings | | Redesigned, see 12.1 |
+
+### 12.1 Settings
+
+1. AI: choose the provider, API key (password field, Save and Test buttons), report and chat models
+   (dropdown + free text), effort, monthly budget, cost this month.
+2. Accounts:
+   - YouTube: upload the OAuth client JSON, Connect button (read only), a separate Allow
+     changing title/description/tags/thumbnail button.
+   - Instagram: paste the token, Test, show the username and token expiry date (refreshed automatically).
+   - Facebook: App ID, App Secret, short-lived user token, Exchange for Page token button, choose the Page.
+   - TikTok: client key and secret, Connect TikTok button, or Import CSV.
+3. Telegram: bot token and pairing.
+4. Schedule: collection time, report day and time, time zone, pause.
+5. Goals and thresholds: 4,000 hours, 1,000 subscribers, alert thresholds, outcome tracker thresholds.
+6. Channel profile: niche, goal, target country per account (fed into the AI prompt).
+7. App: version, Open data folder, Open log folder, Back up now, Export data, job history.
+   "Start at login" is set from the tray menu.
+
+## 13. Desktop shell (Tauri 2)
+
+### 13.1 Configuration
+
+`desktop/src-tauri/tauri.conf.json` (core):
+
+```json
+{
+  "productName": "Social Analyst",
+  "version": "0.2.0",
+  "identifier": "com.rama.socialanalyst",
+  "build": { "frontendDist": "../splash" },
+  "app": { "windows": [] },
+  "bundle": {
+    "active": true,
+    "targets": ["app", "dmg", "nsis"],
+    "externalBin": ["binaries/analyst-backend"],
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.icns", "icons/icon.ico"],
+    "macOS": { "signingIdentity": "-" }
+  }
+}
+```
+
+- `externalBin` needs a file named `binaries/analyst-backend-<target triple>`, for example
+  `analyst-backend-aarch64-apple-darwin` and `analyst-backend-x86_64-pc-windows-msvc.exe`. Target
+  triple: `rustc --print host-tuple`.
+- `signingIdentity: "-"` = ad-hoc signing, required so the app can run on Apple Silicon Macs after
+  download. A Privacy & Security prompt still appears.
+- Icons: `npm run tauri icon path/to/icon-1024.png`.
+
+Rust plugins (`Cargo.toml`): `tauri` (`tray-icon` feature), `tauri-plugin-shell`,
+`tauri-plugin-single-instance` (registered first), `tauri-plugin-autostart`
+(`MacosLauncher::LaunchAgent`, `--hidden` argument), `tauri-plugin-log`.
+
+The `main` window only loads the local splash and then the engine's page at `http://127.0.0.1`. That
+page does not need Tauri IPC, so `capabilities/default.json` grants no permissions to remote URLs.
+
+### 13.2 Sidecar lifecycle (`sidecar.rs`)
+
+```rust
+// Outline. API names follow the Tauri 2 docs: https://v2.tauri.app/develop/sidecar
+let token = random_hex(32);
+let data_dir = app.path().app_data_dir()?;
+let (mut rx, child) = app.shell().sidecar("analyst-backend")?
+    .args(["serve", "--port", "0", "--stdin-watch"])
+    .env("ANALYST_DATA_DIR", data_dir.to_string_lossy().to_string())
+    .env("ANALYST_LAUNCH_TOKEN", &token)
+    .env("ANALYST_PARENT_PID", std::process::id().to_string())
+    .env("PYTHONUNBUFFERED", "1")
+    .env("PYTHONUTF8", "1")
+    .spawn()?;
+// Keep `child` in state: Mutex<Option<CommandChild>>.
+tauri::async_runtime::spawn(async move {
+    while let Some(event) = rx.recv().await {
+        match event {
+            CommandEvent::Stdout(line) => { /* ANALYST_READY → navigate; ANALYST_CMD → handle */ }
+            CommandEvent::Stderr(line) => { /* forward to the log */ }
+            CommandEvent::Terminated(_) => { /* show an error on the splash, offer Restart */ }
+            _ => {}
+        }
+    }
+});
+```
+
+Dev mode: in a debug build with the `ANALYST_BACKEND_CMD` env set (for example
+`python -m analyst`), run that command with `app.shell().command(...)` instead of the sidecar.
+That way PyInstaller is not needed every time the Python code changes.
+
+### 13.3 stdin/stdout protocol
+
+The engine's stdout is only for protocol lines. Every log goes to stderr and `logs/backend.log`.
+
+| Direction | Line | Meaning |
+| --- | --- | --- |
+| Engine to shell | `ANALYST_READY {"port": 51234, "version": "0.2.0"}` | Ready, open the window |
+| Engine to shell | `ANALYST_CMD {"cmd": "notify", "title": "...", "body": "..."}` | OS notification (M8) |
+| Shell to engine | `shutdown` | Exit cleanly |
+| Shell to engine | `run collect` | From the tray menu |
+| Shell to engine | `pause`, `resume` | Pause the schedule from the tray |
+| Shell to engine | EOF | The shell died, the engine exits |
+
+### 13.4 Details that are easy to miss
+
+- Uvicorn: bind the socket yourself, then `uvicorn.Server(config).run(sockets=[sock])`; set
+  `log_config=None` and configure logging yourself so stdout stays clean.
+- PyInstaller: `console=True` (stdout is needed), `onefile=True`. On Windows, the Tauri shell plugin
+  runs the sidecar without a console window.
+- PyInstaller hidden imports: `keyring.backends.macOS`, `keyring.backends.Windows`, the
+  `uvicorn.*` modules (loops, protocols, lifespan), and `collect_data_files("googleapiclient")` for the
+  discovery documents.
+- Windows needs the `tzdata` package for time zones and `PYTHONUTF8=1` for non-ASCII text.
+- Paths can contain spaces ("Application Support", Windows user names). Always use `pathlib`.
+- A PyInstaller single-file binary takes a few seconds to start because it extracts to a temp folder.
+  The splash covers that delay. If antivirus gets in the way, switch to onedir mode + `bundle.resources`.
+- Bump the version in `tauri.conf.json` on every release, and quit the app from the tray before
+  installing a new version, so the old sidecar gets replaced too.
+
+## 14. Build and release
+
+### 14.1 Sidecar
+
+`packaging/build_sidecar.py`:
+
+1. `npm --prefix web ci` then `npm --prefix web run build`.
+2. `pyinstaller packaging/analyst-backend.spec --noconfirm --clean` (data: `web/dist` to `web_dist`).
+3. Copy `dist/analyst-backend[.exe]` to
+   `desktop/src-tauri/binaries/analyst-backend-<target triple>[.exe]`.
+
+### 14.2 Installers
+
+`cd desktop && npm run tauri build` produces a `.dmg` on Mac and a setup `.exe` (NSIS) on Windows,
+in `desktop/src-tauri/target/release/bundle/`.
+
+Rama's Mac: build on that Mac itself. An Apple Silicon Mac produces an `aarch64` build; an Intel Mac
+produces an `x86_64` build.
+
+### 14.3 GitHub Actions (`release.yml`)
+
+Trigger: pushing a `v*` tag. Matrix: `macos-latest` (Apple Silicon) and `windows-latest`. Steps:
+checkout, set up Python 3.12, `pip install -r requirements.txt -r requirements-dev.txt`, set up Node
+22, set up stable Rust, `python packaging/build_sidecar.py`, `python packaging/smoke_test.py`,
+`npm ci` in `desktop`, then `tauri-apps/tauri-action` with `projectPath: desktop` and
+`releaseDraft: true`.
+
+The repo is public, and standard GitHub-hosted runners are free for public repos (macOS included), so
+both platforms can be built on Actions. Check GitHub's current billing docs before relying on it.
+
+### 14.4 Installing the app
+
+macOS 15 and later:
+
+1. Open the `.dmg`, drag Social Analyst to Applications, then open it.
+2. A warning appears because the app is not officially signed. Control-click then Open no longer
+   works since macOS Sequoia.
+3. Open System Settings > Privacy & Security, scroll down, click Open Anyway, then enter the
+   Mac password.
+4. Terminal alternative: `xattr -dr com.apple.quarantine "/Applications/Social Analyst.app"`.
+
+An app built on the same Mac shows no warning, because it was not downloaded.
+
+Windows:
+
+1. Run the setup `.exe`. SmartScreen shows "Windows protected your PC".
+2. Click More info, then Run anyway.
+3. WebView2 is installed automatically if missing (Windows 11 already has it).
+
+Updates: quit the app from the tray and install the new version over it. Data in the app folder
+stays. Auto-update with `tauri-plugin-updater` can be added in M8.
+
+## 15. Security
+
+| Risk | Safeguard |
+| --- | --- |
+| Another website in Rama's browser calls the local API (CSRF, DNS rebinding) | Bind only to `127.0.0.1` on a random port; the `Host` header must be `127.0.0.1:<port>` or `localhost:<port>`; `Origin` must match for non-GET requests; `HttpOnly`, `SameSite=Strict` cookie; the launch token is compared with `secrets.compare_digest` |
+| Tokens read from a file | Every secret is in the OS keychain; no `.env` with tokens in desktop mode |
+| Tokens leak into logs | A log filter masks token patterns (`sk-ant-`, `sk-`, `AIza`, `ya29.`, `1//`, `IGAA`, `EAA`, Telegram bot tokens) |
+| Secrets or personal data pushed to the public repo | `.gitignore` covers data, DBs, `.env`, and OAuth client files; test fixtures use anonymized IDs; check `git diff` before every commit |
+| The AI changes an account without permission | Executors only run from `proposals.decide()`; a fixed list of action kinds; Whop clips blocked in code |
+| Prompt injection through comments | Comments are wrapped in data tags; the AI only writes drafts; execution needs per-item approval |
+| Someone else uses the Telegram bot | Only the paired chat id; write actions need two-step confirmation |
+| Data sent to the AI provider | Only aggregate numbers, titles, descriptions; the Ollama option for 100% local |
+| AI costs balloon | Hard monthly budget + a cost estimate before manual reports |
+| Tokens expire silently | Connection status on the Overview; Telegram warns when a connection fails 2 days in a row |
+| Lost laptop | Recommend FileVault (Mac) or BitLocker (Windows); the keychain locks on logout |
+| Malicious dependencies | Pinned versions (`requirements.txt`, `package-lock.json`, `Cargo.lock`), Dependabot on |
+
+## 16. Testing and CI
+
+- Engine: `pytest`, no network. JSON fixtures per platform in `tests/fixtures/`. `FakeProvider`
+  for AI. `memory` secrets backend. FastAPI `TestClient`. Time is passed as a parameter
+  (`today`, `now`), not read directly, so the scheduler and outcome tracker can be tested.
+- Required tests per feature: auth (no cookie 401, wrong Host 403, wrong Origin 403), the READY line,
+  shutdown through stdin, migration from an old DB, Whop proposals rejected, revert, outcome tracker
+  verdicts, AI budget, metric probing.
+- UI: `npm run build` (including `tsc`) must pass.
+- Shell: `cargo clippy -- -D warnings`.
+- `packaging/smoke_test.py`: run the built sidecar with `serve --port 0 --stdin-watch`,
+  wait for READY, `GET /api/health`, send `shutdown`, make sure the process exits within 10 seconds.
+- `tests.yml` (already exists): pytest + web build on Ubuntu for every push.
+
+## 17. Logs and monitoring
+
+- `logs/backend.log` with rotation and the token-masking filter.
+- `job_runs` shown in Settings > App > Job history.
+- `GET /api/health`: version, DB open, scheduler running, bot running.
+- Failed jobs send a Telegram message (already in `jobs._run`).
+
+## 18. API quotas and limits
+
+| API | Limit | App's daily usage |
+| --- | --- | --- |
+| YouTube Data API v3 | 10,000 units per day, free | Dozens of units for reads (`videos.list` 1 unit); 50 units per write action |
+| YouTube Analytics API | Free | About 10 queries |
+| Instagram and Facebook Graph | Hourly rate limit | Dozens of calls |
+| TikTok Display API | Per-endpoint rate limit | A few calls |
+| Telegram Bot API | Free | |
+
+## 19. Per-platform integration
+
+### 19.1 YouTube
+
+- APIs: Data API v3, Analytics API v2 (`reports.query`, `ids=channel==MINE`), and later the Reporting API
+  for impressions and thumbnail CTR.
+- Read scopes: `youtube.readonly`, `yt-analytics.readonly`. Write scope: `youtube.force-ssl`.
+- In-app login (`oauth/google.py`): Desktop-type client, redirect
+  `http://127.0.0.1:<engine port>/oauth/google/callback` (any loopback port is allowed for Desktop clients),
+  `access_type=offline`, `prompt=consent`, PKCE. Open the URL with `webbrowser.open()`. Keep `state`
+  and the code verifier in memory (valid for 10 minutes). In the callback use `flow.fetch_token(code=...)`.
+  The UI polls `GET /api/connections` every 2 seconds until connected.
+- The Google consent screen must be In production. In Testing status, refresh tokens expire after 7
+  days.
+- When connecting YouTube (M3), also create a Reporting API job for reach reports, so the data starts
+  accumulating before the feature is built in M8.
+- Existing collector: video metadata (≤180 seconds = short), lifetime metrics per video, 35 days of
+  daily channel numbers, 28 days of traffic sources and countries, retention for the 5 latest long
+  videos. Add `thumbnail_url`.
+
+### 19.2 Instagram (Instagram API with Instagram Login)
+
+- Requirements: a Professional account (Creator or Business). A Meta app in development mode is enough
+  for your own account.
+- Permissions: `instagram_business_basic`, `instagram_business_manage_insights`.
+- Token: Rama creates a long-lived token (60 days) in the Meta app dashboard and pastes it into Settings.
+  The `refresh_tokens` job refreshes it when it is more than 24 hours old and has less than 15
+  days left: `GET https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=...`.
+  The new token is valid for 60 days from the refresh.
+- Data: profile (`username`, `followers_count`, `media_count`) stored daily; media list with
+  paging; insights per Reel: `views`, `reach`, `likes`, `comments`, `shares`, `saved`, `reposts`,
+  `ig_reels_avg_watch_time`, `ig_reels_video_view_total_time`, `reels_skip_rate` (use metric
+  probing). Data can lag up to 48 hours.
+- Keep the Graph API version in one constant; check Meta's changelog during implementation.
+
+### 19.3 Facebook Page
+
+- Requirements: a Facebook Page (not a personal profile), the same Meta app.
+- Permissions: `pages_show_list`, `pages_read_engagement`, `read_insights`.
+- Token: Rama creates a short-lived user token in Graph API Explorer, then the app exchanges it
+  (`grant_type=fb_exchange_token` with the App ID and App Secret) for a 60-day user token, then
+  fetches the Page token from `/me/accounts`. A Page token from a long-lived user token has no
+  expiry date, but it can be revoked if the password or permissions change.
+- Data: Page videos and Reels with insights. Many impressions metrics were removed in Graph API v25;
+  use replacements such as `post_total_media_view_unique` and `page_total_media_view_unique`, with
+  metric probing.
+
+### 19.4 TikTok
+
+Three paths, done in order:
+
+1. CSV import (always works): Rama downloads data from TikTok Studio, the app maps the columns (flexible
+   mapping + preview, because the format can change), then stores snapshots. Check the column format
+   against Rama's real file.
+2. Display API through the sandbox: a TikTok for Developers sandbox can hold up to 10 of your own
+   accounts without app review. Scopes: `user.info.basic`, `user.info.stats`, `video.list`. Login Kit
+   for Desktop: redirect only to `localhost` or `127.0.0.1`, wildcard port supported, PKCE required (S256).
+   Follow the code challenge example in the TikTok docs exactly and test in the sandbox. Access tokens
+   last 24 hours, refresh tokens 365 days, and the new refresh token may differ (always store the
+   latest). Data: followers and per-video `view_count`, `like_count`, `comment_count`, `share_count`.
+3. TikTok API for Business (optional): reach, watch time, completion rate, traffic sources. Needs an
+   approved developer app.
+
+### 19.5 Whop Content Rewards
+
+- There is no API for clip views or payouts. Rama records campaigns (rate per 1,000 views, payout cap,
+  duration, platforms) and links clips; the app computes views/1,000 × rate, capped at the payout cap,
+  within the campaign window.
+- The Whop API for bounty submissions (scope `bounty:basic:read`) only returns submission status and
+  links, with no views. It can be tried in M8 for status sync, if Content Rewards uses that system.
+
+## 20. Language and terms
+
+- The whole app is in English: code, comments, UI text, reports, error messages, and docs.
+- Report language is a setting (`general.language`, default English) for anyone who wants reports
+  in another language.
+- Database status values are English (`pending`, `executed`, `needs_login`).
+- Platforms: `youtube`, `instagram`, `facebook`, `tiktok`. Formats: `long`, `short`, `clip`.
+- Times are stored as UTC ISO 8601 and shown in the settings time zone.
+
+## 21. Open questions
+
+- Is Rama's Mac Apple Silicon or Intel?
+- Is there a Windows PC for testing the installer, or should a virtual machine be used?
+- TikTok: are views and likes enough (Display API), or are reach and watch time needed (API for Business)?
+- Has the Facebook Page been created?
+- First AI provider and monthly budget?
+
+## 22. Sources
+
+- [Tauri 2: sidecar](https://v2.tauri.app/develop/sidecar)
+- [Tauri 2: macOS code signing (ad-hoc)](https://v2.tauri.app/distribute/sign/macos/)
+- [Apple: Gatekeeper changes in macOS Sequoia](https://developer.apple.com/news/?id=saqachfa)
+- [Instagram: refresh access token](https://developers.facebook.com/documentation/instagram-platform/reference/refresh_access_token)
+- [Instagram Media Insights](https://developers.facebook.com/docs/instagram-platform/reference/instagram-media/insights/)
+- [Facebook Page metrics removed in v25](https://docs.coupler.io/sources/category/social-media/facebook-page-insights/data-overview/meta-facebook-insights-deprecated-metrics-june-2026)
+- [TikTok Login Kit for Desktop](https://developers.tiktok.com/docs/en/login-kit-desktop)
+- [TikTok sandbox](https://developers.tiktok.com/docs/en/add-a-sandbox)
+- [TikTok token management](https://developers.tiktok.com/docs/en/oauth-user-access-token-management)
+- [YouTube Analytics: metrics](https://developers.google.com/youtube/analytics/metrics-explained)
+- [YouTube Reporting API: revision history](https://developers.google.com/youtube/reporting/revision_history)
+- [Whop API: bounty submissions](https://docs.whop.com/api-reference/bounty-submissions/list-bounty-submissions.md)
+- [OpenAI pricing](https://developers.openai.com/api/docs/pricing), [Gemini pricing](https://aistudio.google.com/docs/pricing)
+
+## 23. Open source references
+
+The projects below partly overlap with this app (checked December 16, 2026). Use them only to see how
+APIs are called or for UI ideas. Official platform docs remain the source of truth.
+
+| Project | License | Useful for | Limits |
+| --- | --- | --- | --- |
+| [Postiz](https://github.com/gitroomhq/postiz-app) | AGPL-3.0 | OAuth flows and Meta, TikTok, YouTube API calls | Read it, do not copy it. Copied AGPL code would make this project AGPL too |
+| [Mixpost](https://github.com/inovector/mixpost) | MIT | Calendar UI and account list ideas | Publishing focus, no AI analyst |
+| [socials-analytics](https://github.com/joseperez2596/socials-analytics) | MIT | Sample collectors for 4 platforms | Small project, double-check every endpoint |
+| [social-performance-dashboard](https://github.com/kelano86/social-performance-dashboard) | Unclear | Sample YouTube + Instagram insights | No license, do not copy code |
+| [stark-ai](https://github.com/Shahrukhalid/stark-ai) | MIT | Ideas for a Python "social media manager" agent | Small project |
+| [social-media-skills](https://github.com/social-media-skills/skills) | Check the repo | Ideas for report and strategy prompts | Not app code |
+
+Rule: code from MIT repos may be adapted with the source credited in a comment. Code from AGPL repos
+or repos without a license must not be copied.

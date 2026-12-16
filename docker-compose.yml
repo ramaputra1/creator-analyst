@@ -1,0 +1,29 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data:/data
+      - ./config.yaml:/app/config.yaml:ro
+    ports:
+      - "127.0.0.1:8000:8000"   # only reachable from the server itself; outside access goes through Caddy or Tailscale
+
+  # Automatic HTTPS if you have a domain/subdomain (set DOMAIN in .env). Run with:
+  #   docker compose --profile https up -d
+  caddy:
+    image: caddy:2
+    profiles: ["https"]
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:-}
+    command: caddy reverse-proxy --from ${DOMAIN:-localhost} --to app:8000
+    volumes:
+      - caddy_data:/data
+    depends_on: [app]
+
+volumes:
+  caddy_data:

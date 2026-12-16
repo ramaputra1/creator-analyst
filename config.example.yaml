@@ -1,0 +1,25 @@
+# Copy to config.yaml and adjust. NEVER write secrets (tokens, API keys) here:
+# store them as environment variables / GitHub Secrets.
+
+owner: Rama
+report_language: English
+timezone: Asia/Jakarta
+
+accounts:
+  - platform: youtube
+    name: Sleep story channel
+    goal: YouTube monetization (ads), US target audience
+    niche: Bible sleep stories, calm 1-3 hour narration, candlelit oil painting style
+
+targets:
+  youtube_watch_hours_12_months: 4000
+  youtube_subscribers: 1000
+
+alert_thresholds:
+  spike_x_median: 3.0     # yesterday's views > 3x the 28-day daily median
+  drop_x_median: 0.3      # yesterday's views < 0.3x the median
+  min_daily_views: 50     # ignore accounts that are still very small
+
+report:
+  model: claude-opus-5-5
+  effort: high

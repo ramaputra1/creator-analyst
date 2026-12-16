@@ -1,0 +1,124 @@
+# Social Analyst
+
+A personal desktop app (macOS and Windows) + Telegram bot that reads official social media analytics,
+then lets an AI act as your social media manager: it writes weekly reports, answers questions, and
+proposes changes that are only applied after you press **Approve**.
+
+## Start here
+
+This repo is a starter kit. The Python engine, YouTube collector, AI reports, Telegram bot, and React UI
+already work and are tested (19 tests). The rest is built step by step following these documents:
+
+| File | Purpose |
+| --- | --- |
+| [AGENTS.md](AGENTS.md) | Rules for the AI coding agent in your IDE (Claude Code reads it through CLAUDE.md) |
+| [docs/BLUEPRINT.md](docs/BLUEPRINT.md) | Full spec: architecture, data, API, security, build |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Stages M0 to M8 with tasks and done criteria |
+| [docs/PROMPTS.md](docs/PROMPTS.md) | Ready-to-use prompts per task |
+| [docs/SETUP-API.md](docs/SETUP-API.md) | How to get API keys and connect accounts |
+
+First step: do M0 in the ROADMAP.
+
+## Try it now with sample data
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+cd web && npm install && npm run build && cd ..
+python -m analyst.cli sample                      # fake data in data/sample.db
+APP_PASSWORD=demo python -m analyst.cli --db data/sample.db serve
+```
+Open http://localhost:8000, password `demo`. Ask AI and the report button need `ANTHROPIC_API_KEY`.
+
+To work on the UI: run `serve` as above, then `cd web && npm run dev`
+(open http://localhost:5173; `/api` requests are forwarded to port 8000).
+
+Tests: `python -m pytest -q`
+
+## Whop campaigns
+
+On the **Whop** page: add a campaign (rate per 1,000 views, max payout, counting window),
+then link clips. The app computes the estimated payout and sends an alert 3 days and 1 day
+before a clip stops being counted. The AI never proposes edits to linked clips.
+
+## Structure
+
+```
+analyst/
+  web.py                 dashboard API + scheduler + bot in one process
+  telegram_bot.py        two-way Telegram bot
+  jobs.py                jobs: collect, alerts, report + proposals
+  collectors/youtube.py  YouTube Data API + Analytics API (+ metadata changes after approval)
+  metrics.py             every number is computed here
+  report.py, chat.py     report and Q&A prompts
+  proposals.py           AI proposals and their execution
+  ai.py                  Claude calls (claude-opus-5-5)
+  db.py                  SQLite schema
+  cli.py                 command line (serve, sample, youtube-login, collect, report, ...)
+web/                     React UI (Vite + Tailwind + Recharts)
+```
+
+## YouTube data notes
+
+- Analytics data lags 2–3 days; the week is counted back from the last date that has data.
+- Counted watch hours include Shorts. YPP only counts public long-form videos.
+- Videos ≤ 3 minutes are treated as Shorts (an estimate based on duration).
+- Impressions and thumbnail CTR are only available through the Reporting API; coming later.
+
+## Old server mode (not maintained)
+
+The section below is from the server version, before the desktop design. The desktop version keeps
+every key in the app's Settings, not in `.env`. Kept for reference only.
+
+### Install on a server (VPS)
+
+You need a small Linux server that runs 24/7 (1 GB RAM is enough), for example Oracle Cloud Always Free
+or a US$5 VPS. Install Docker, then:
+
+```bash
+git clone <this-repo> social-analyst && cd social-analyst
+cp .env.example .env          # fill in every value, see below
+cp config.example.yaml config.yaml
+docker compose up -d --build
+```
+
+The dashboard deliberately listens only on `127.0.0.1:8000`. Pick one way to open it from outside:
+
+- **Tailscale (free, safest, no domain):** install Tailscale on the server and your phone/laptop,
+  then open `http://<server-name>:8000` after changing the port in `docker-compose.yml` to `"8000:8000"`
+  and closing port 8000 to the public in the firewall. Only your devices can open it.
+- **Your own domain + HTTPS:** point a subdomain (e.g. `analyst.yourdomain.com`) at the server IP,
+  set `DOMAIN` in `.env`, then `docker compose --profile https up -d`. Caddy handles the HTTPS certificate.
+
+The Telegram bot uses long polling, so it needs no domain or open port.
+
+### Filling in .env
+
+**Dashboard login:** `APP_PASSWORD` (a long password) and `APP_SECRET_KEY`
+(`python -c "import secrets; print(secrets.token_hex(32))"`).
+
+**Claude API:** create an account at https://platform.claude.com (Claude Console, separate from a
+claude.ai subscription), create an API key, set `ANTHROPIC_API_KEY`. Set a small monthly spend limit
+(e.g. US$5). The weekly report + proposals cost about US$0.20–0.40; one question about US$0.02–0.05.
+
+**Telegram:**
+1. Chat with @BotFather, send `/newbot`, set `TELEGRAM_BOT_TOKEN`.
+2. Run the app and send any message to the bot. The bot replies with your chat id.
+3. Set `TELEGRAM_CHAT_ID` to that number, then run `docker compose up -d` again.
+The bot only serves that chat id; anyone else who finds the bot cannot see any data.
+
+**YouTube (once, on your laptop):**
+1. Open https://console.cloud.google.com and create a new project (free).
+2. **APIs & Services > Library**: enable **YouTube Data API v3** and **YouTube Analytics API**.
+3. **OAuth consent screen**: type *External*, fill in the app name and email. Change the publishing status to
+   **In production**. If left in *Testing*, the refresh token expires every 7 days.
+   The "app not verified" warning at login is normal for a personal app.
+4. **Credentials > Create credentials > OAuth client ID**, type *Desktop app*, download its JSON as
+   `client_secret.json` (already in `.gitignore`, never commit it).
+5. On your laptop, sign in with the Google account that owns the channel:
+   ```bash
+   python -m analyst.cli youtube-login client_secret.json --write
+   ```
+   `--write` grants permission to change title/description/tags, used only when you press Approve
+   on a proposal. Without `--write`, the app only reads and proposals are done manually.
+6. Set `YT_CLIENT_ID`, `YT_CLIENT_SECRET` (from the JSON) and `YT_REFRESH_TOKEN` (from step 5).

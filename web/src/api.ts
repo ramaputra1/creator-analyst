@@ -1,0 +1,157 @@
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export async function api<T>(path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
+  const { json, ...rest } = init ?? {};
+  const res = await fetch(`/api${path}`, {
+    credentials: "same-origin",
+    ...rest,
+    headers: json !== undefined ? { "Content-Type": "application/json" } : undefined,
+    body: json !== undefined ? JSON.stringify(json) : rest.body,
+  });
+  if (!res.ok) {
+    let msg = res.statusText;
+    try {
+      const data = await res.json();
+      msg = typeof data.detail === "string" ? data.detail : msg;
+    } catch {
+      /* not JSON */
+    }
+    if (res.status === 401) window.dispatchEvent(new Event("analyst:logout"));
+    throw new ApiError(res.status, msg);
+  }
+  return res.json() as Promise<T>;
+}
+
+// ---- data types from the backend ----
+export type Week = { views: number; watch_hours: number; subs_net: number; days: number };
+
+export type Post = {
+  platform?: string;
+  post_id: string;
+  title: string;
+  format: string;
+  age_days: number | null;
+  duration_min: number;
+  views_total: number | null;
+  views_7d: number | null;
+  watch_hours_total: number;
+  avg_pct_viewed: number | null;
+  likes: number | null;
+  comments: number | null;
+  shares: number | null;
+  subs_gained: number | null;
+  campaign_id: string | null;
+  url?: string;
+  format_median_views_7d?: number;
+  ratio_vs_median: number | null;
+};
+
+export type Account = {
+  platform: string;
+  account: string;
+  followers: number | null;
+  data_until?: string;
+  this_week?: Week;
+  last_week?: Week;
+  change_pct?: Record<string, number | null>;
+  monetization_progress?: {
+    watch_hours_365d: number;
+    target_hours: number;
+    hours_pct: number;
+    eta_days_to_target_hours: number | null;
+    subscribers: number;
+    target_subscribers: number;
+    subscribers_pct: number;
+    eta_days_to_target_subscribers: number | null;
+    note: string;
+  };
+  top_posts_7d: Post[];
+  weakest_posts_7d: Post[];
+  post_count: number;
+  breakdown_28d: Record<string, { name: string; views_pct: number }[]>;
+  latest_long_video_retention?: { post_id: string; title: string; duration_min: number; audience_remaining_pct: Record<string, number> }[];
+};
+
+export type Whop = {
+  campaign: string;
+  platform: string;
+  clip: string;
+  url: string;
+  views: number;
+  rate_per_1000_usd: number;
+  estimated_payout_usd: number;
+  days_left_in_window: number | null;
+};
+
+export type Summary = {
+  report_date: string;
+  accounts: Account[];
+  whop: Whop[];
+  whop_total_estimate_usd: number;
+};
+
+export type Daily = { platform: string; date: string; views: number; watch_minutes: number; subs_gained: number; subs_lost: number };
+
+export type Report = { id: number; created_at: string; period_end: string | null; cost_usd: number | null; markdown: string };
+
+export type Proposal = {
+  id: number;
+  created_at: string;
+  platform: string;
+  post_id: string | null;
+  kind: string;
+  current_value: string | null;
+  proposed_value: string;
+  reason: string | null;
+  status: string;
+  decided_at: string | null;
+  result: string | null;
+  post_title: string | null;
+  post_url: string | null;
+  executable: boolean;
+};
+
+export type ChatMessage = { id: number; created_at: string; source: string; role: "user" | "assistant"; content: string };
+
+export type Campaign = {
+  campaign_id: string;
+  name: string;
+  platforms: string;
+  cpm_usd: number;
+  max_payout_usd: number | null;
+  window_days: number;
+  notes: string | null;
+};
+
+export type Status = {
+  connections: Record<string, boolean>;
+  running_jobs: string[];
+  next_runs: Record<string, string>;
+  job_history: { id: number; job: string; started_at: string; finished_at: string | null; ok: number | null; detail: string | null }[];
+  timezone: string;
+};
+
+// ---- number formatting ----
+const nf = new Intl.NumberFormat("en-US");
+export const fmt = (n: number | null | undefined, digits = 0) =>
+  n === null || n === undefined ? "–" : new Intl.NumberFormat("en-US", { maximumFractionDigits: digits }).format(n);
+export const fmtInt = (n: number | null | undefined) => (n === null || n === undefined ? "–" : nf.format(Math.round(n)));
+export const fmtUsd = (n: number | null | undefined) =>
+  n === null || n === undefined ? "–" : `US$${new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n)}`;
+export const fmtDate = (iso: string | null | undefined) =>
+  iso ? new Date(iso.length === 10 ? iso + "T00:00:00" : iso).toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" }) : "–";
+export const fmtDateTime = (iso: string | null | undefined) =>
+  iso ? new Date(iso).toLocaleString("en-US", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "–";
+
+export const PLATFORM_LABEL: Record<string, string> = {
+  youtube: "YouTube",
+  instagram: "Instagram",
+  facebook: "Facebook",
+  tiktok: "TikTok",
+};

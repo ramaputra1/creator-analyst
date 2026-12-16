@@ -1,0 +1,162 @@
+# Social Analyst Roadmap
+
+Nine stages. Each stage ends with a usable app, and from M3 on the app reads real channel data. Work
+through them in order. One task = one AI session = one commit. The spec is in
+[BLUEPRINT.md](BLUEPRINT.md); ready-to-use prompts are in [PROMPTS.md](PROMPTS.md).
+
+The day estimates below are rough estimates for part-time work with AI help.
+
+| Stage | Contents | Done when | Estimate |
+| --- | --- | --- | --- |
+| M0 | Repo foundation | Tests pass on GitHub, sample dashboard shows | 0.5 day |
+| M1 | Desktop-ready engine | API rejects requests without a cookie; UI opens through the launch token | 2–3 days |
+| M2 | Tauri shell | Quitting from the tray leaves no engine process behind | 2–3 days |
+| M3 | Settings + real YouTube | From a clean install, real channel data shows | 3–4 days |
+| M4 | Swappable AI brain | Reports run on 2 providers, cost recorded | 2–3 days |
+| M5 | Instagram, Facebook, TikTok | 4 platforms show, Whop clips linked | 4–6 days |
+| M6 | Full proposals + outcome tracker | Proposals applied, reverted, and their results measured | 3–4 days |
+| M7 | Mac + Windows installers | Installers from a Release run on both OSes | 2 days |
+| M8 | Polish | Pick as needed | |
+
+## How to work with the AI in your IDE
+
+1. One task per session. Open a new session for each task below (for example M1.3).
+2. The first sentence always tells the AI to read `AGENTS.md`, the relevant BLUEPRINT section, and the
+   ROADMAP task being worked on. The template is in PROMPTS.md.
+3. Ask for a plan first (files to change, tests to add). Approve it, then let the AI write code.
+4. Run the tests yourself. Paste error messages to the AI as they are.
+5. Read the diff before committing: no tokens, no changes outside the task, no disabled tests.
+6. Make small commits with clear messages, then tick the task in this file.
+7. If the AI starts going in circles or loses context, close the session and open a new one with a
+   status summary.
+
+## M0. Repo foundation
+
+- [ ] M0.1 Create the public GitHub repo `social-analyst`, extract the starter kit, make the first commit.
+- [ ] M0.2 Make sure `.gitignore` covers `data/`, `*.db`, `.env`, `client_secret*.json`,
+  `desktop/src-tauri/target/`, `desktop/src-tauri/binaries/`, `build/`, `dist/`. Run
+  `git status` and make sure no secret files are listed.
+- [ ] M0.3 Create a Python 3.12 venv, `pip install -r requirements.txt pytest`, run `pytest -q`
+  (19 tests pass).
+- [ ] M0.4 `cd web && npm ci && npm run build` succeeds.
+- [ ] M0.5 `python -m analyst.cli sample` then
+  `ANALYST_DEV=1 python -m analyst.cli --db data/sample.db serve --host 127.0.0.1` and open
+  http://127.0.0.1:8000.
+- [ ] M0.6 Pin versions in `requirements.txt`, create `requirements-dev.txt` (pytest, ruff, pyinstaller),
+  add a `ruff check` step to `tests.yml`.
+- [ ] M0.7 (Optional) Delete the Docker files if unused. Add a `LICENSE` file of your choice.
+
+Done when: `tests.yml` is green on GitHub and the sample data dashboard shows.
+
+## M1. Desktop-ready engine
+
+- [ ] M1.1 `analyst/paths.py` + `analyst/__main__.py`. Every path (DB, logs, static) goes through `paths.py`.
+  `ANALYST_DATA_DIR` sets the data folder.
+- [ ] M1.2 Versioned migrations with `PRAGMA user_version` + new tables (BLUEPRINT 5.1 to 5.3).
+  Test migrating from the old sample DB.
+- [ ] M1.3 `analyst/settings.py` + a one-time import from `config.yaml`. Replace uses of `load_config()`
+  with settings.
+- [ ] M1.4 `analyst/secrets.py` (keyring + memory + env) and replace every `os.environ` used for tokens.
+- [ ] M1.5 Logging to `logs/backend.log` and stderr with the token-masking filter. stdout stays
+  clean.
+- [ ] M1.6 `serve --port 0`: bind the socket yourself, print `ANALYST_READY {...}`, run uvicorn
+  on that socket.
+- [ ] M1.7 `analyst/control.py`: `--stdin-watch` (shutdown, run, pause, resume, EOF) and the
+  `ANALYST_PARENT_PID` watchdog.
+- [ ] M1.8 `analyst/security.py`: `/auth/launch`, session cookie, Host and Origin checks, dev mode.
+- [ ] M1.9 Split `analyst/web.py` into `analyst/api/*` without changing behavior.
+
+Done when: `python -m analyst serve --port 0 --stdin-watch` prints READY, the UI opens through
+`/auth/launch?token=...`, requests without a cookie get 401, a foreign Host gets 403, `shutdown` on
+stdin stops the process, and every test is green.
+
+## M2. Tauri shell
+
+- [ ] M2.1 Install the Tauri prerequisites: stable Rust, Node 22, Xcode Command Line Tools (Mac) or
+  Microsoft C++ Build Tools + WebView2 (Windows).
+- [ ] M2.2 Create a Tauri 2 project in `desktop/` with the splash `desktop/splash/index.html` and the
+  BLUEPRINT 13.1 configuration.
+- [ ] M2.3 `sidecar.rs`: spawn the engine, read READY, `navigate()` to the engine, handle crashes. Dev mode
+  with `ANALYST_BACKEND_CMD`.
+- [ ] M2.4 `tray.rs`: Open, Collect data now, Pause schedule, Start at login, Quit.
+- [ ] M2.5 Closing the window = hide it; single instance; autostart with `--hidden` (on at
+  first run).
+- [ ] M2.6 `packaging/analyst-backend.spec` + `packaging/build_sidecar.py` + `packaging/smoke_test.py`.
+- [ ] M2.7 `npm run tauri build` on Rama's Mac, install, test.
+
+Done when: the app is installed on Rama's Mac and shows the sample data dashboard; closing the window
+keeps it in the tray; Quit leaves no `analyst-backend` process behind (check Activity Monitor);
+logging back into the Mac starts the app in the tray.
+
+## M3. Settings + real YouTube
+
+- [ ] M3.1 Endpoints `/api/settings`, `/api/secrets`, `/api/connections`.
+- [ ] M3.2 New Settings page (BLUEPRINT 12.1), sections AI, YouTube account, Telegram, Schedule,
+  Goals, Profile, App.
+- [ ] M3.3 `analyst/oauth/google.py`: upload the client JSON, loopback login with PKCE, separate read
+  and write permissions.
+- [ ] M3.4 The YouTube collector reads tokens from the keychain; connection status in `accounts`.
+- [ ] M3.5 Telegram: token from the keychain, 6-digit pairing code, `/cost`, `/pause`, `/resume`.
+- [ ] M3.6 Scheduler from settings + catch-up + `backup` job. Optional "collect on open" setting.
+- [ ] M3.7 Welcome wizard.
+- [ ] M3.8 Create a YouTube Reporting API job for reach reports (the data is used in M8).
+
+Done when: from a clean install (delete the data folder), Rama connects YouTube and Telegram from
+inside the app only, presses Collect data, and sees real channel data. No `.env` file.
+
+## M4. Swappable AI brain
+
+- [ ] M4.1 `analyst/ai/base.py` + `registry.py` + `pricing.py`; move `analyst/ai.py` to
+  `anthropic_provider.py` without changing behavior.
+- [ ] M4.2 Record `ai_usage` and enforce the monthly budget.
+- [ ] M4.3 `openai_provider.py`.
+- [ ] M4.4 `gemini_provider.py`.
+- [ ] M4.5 `ollama_provider.py`.
+- [ ] M4.6 AI settings: choose provider and model, Test, cost this month. Ask page: cost per answer.
+
+Done when: reports, proposals, and chat run with Claude and at least one other provider; cost is
+recorded per call; going over budget stops the AI with a clear message.
+
+## M5. Instagram, Facebook, TikTok
+
+- [ ] M5.1 `collectors/base.py`: protocol, `CollectResult`, retries, metric probing.
+- [ ] M5.2 Instagram collector + automatic token refresh.
+- [ ] M5.3 Facebook: Page token exchange + collector.
+- [ ] M5.4 TikTok CSV import (preview, column mapping, save).
+- [ ] M5.5 TikTok Display API (sandbox, PKCE) + daily token refresh.
+- [ ] M5.6 UI: platform filter, per-platform metric columns, connection cards.
+
+Done when: Overview and Content show all four platforms; Whop clips on Instagram and TikTok are
+linked to campaigns and their estimated payouts show.
+
+## M6. Full proposals + outcome tracker
+
+- [ ] M6.1 `analyst/actions/` (moved from `collectors/youtube.apply_change`) + `action_log` +
+  Revert.
+- [ ] M6.2 Edit proposals before approving; two-step confirmation in Telegram; 14-day expiry.
+- [ ] M6.3 Thumbnails: upload an image, keep the old thumbnail, `thumbnails.set`.
+- [ ] M6.4 Comments: fetch comments, AI reply drafts, approve per comment.
+- [ ] M6.5 Playlists: proposals to add a video to a playlist.
+- [ ] M6.6 `analyst/outcomes.py` + `outcomes` job + Outcomes tab + outcome history fed into the prompt.
+
+Done when: one title proposal for a real video is applied, reverted, then applied again; the
+outcome tracker gives a verdict on sample data with shifted dates.
+
+## M7. Mac + Windows installers
+
+- [ ] M7.1 `release.yml` (BLUEPRINT 14.3).
+- [ ] M7.2 Test installing on Windows (PC or virtual machine): SmartScreen, WebView2, tray, autostart.
+- [ ] M7.3 Install guide in the README (Gatekeeper Open Anyway, SmartScreen Run anyway).
+- [ ] M7.4 Test updates: install the old version, add data, install the new version, data stays.
+
+Done when: installers from a GitHub Release install and run on Mac and Windows.
+
+## M8. Polish (pick)
+
+- [ ] YouTube reach reports (impressions and thumbnail CTR) from the Reporting API.
+- [ ] OS notifications for alerts (`tauri-plugin-notification`, through `ANALYST_CMD`).
+- [ ] Data export (CSV zip) and restore from backup.
+- [ ] Auto-update (`tauri-plugin-updater`).
+- [ ] Whop submission status sync through the bounty API, if it matches Content Rewards.
+- [ ] TikTok API for Business if the app is approved.
+- [ ] Official Apple and Windows signing if the app is shared with other people.

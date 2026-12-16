@@ -1,0 +1,228 @@
+"""YouTube collector: Data API v3 (video list) + Analytics API v2 (metrics).
+
+Credentials are read from environment variables:
+    YT_CLIENT_ID, YT_CLIENT_SECRET, YT_REFRESH_TOKEN
+Create the refresh token once with:  python -m analyst.cli youtube-login client_secret.json
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import os
+import re
+import sqlite3
+
+from google.oauth2.credentials import Credentials
+from googleapiclient.discovery import build
+from googleapiclient.errors import HttpError
+
+from analyst import db
+
+SCOPES = [
+    "https://www.googleapis.com/auth/youtube.readonly",
+    "https://www.googleapis.com/auth/yt-analytics.readonly",
+]
+# Extra permission to change title/description/tags (only used after Rama presses Approve).
+WRITE_SCOPE = "https://www.googleapis.com/auth/youtube.force-ssl"
+PLATFORM = "youtube"
+SHORTS_MAX_SEC = 180  # estimate: Shorts are at most 3 minutes
+RETENTION_VIDEOS = 5  # retention curves for the N latest long videos
+
+
+def credentials_from_env() -> Credentials:
+    missing = [k for k in ("YT_CLIENT_ID", "YT_CLIENT_SECRET", "YT_REFRESH_TOKEN") if not os.environ.get(k)]
+    if missing:
+        raise SystemExit(f"Environment variables not set: {', '.join(missing)}")
+    return Credentials(
+        token=None,
+        refresh_token=os.environ["YT_REFRESH_TOKEN"],
+        client_id=os.environ["YT_CLIENT_ID"],
+        client_secret=os.environ["YT_CLIENT_SECRET"],
+        token_uri="https://oauth2.googleapis.com/token",
+        scopes=None,  # use whatever permissions were granted at login
+    )
+
+
+def login(client_secret_file: str, write: bool = False) -> None:
+    """Open the browser once to grant permission, then print the refresh token.
+
+    write=True adds permission to change video metadata (for the Proposals feature)."""
+    from google_auth_oauthlib.flow import InstalledAppFlow
+
+    scopes = SCOPES + ([WRITE_SCOPE] if write else [])
+    flow = InstalledAppFlow.from_client_secrets_file(client_secret_file, scopes)
+    creds = flow.run_local_server(port=0, access_type="offline", prompt="consent")
+    print("Save this value as the YT_REFRESH_TOKEN secret:\n")
+    print(creds.refresh_token)
+
+
+def parse_iso_duration(value: str) -> int:
+    """'PT1H2M3S' -> 3723 seconds."""
+    m = re.fullmatch(r"P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?", value or "")
+    if not m:
+        return 0
+    d, h, mi, s = (int(x) if x else 0 for x in m.groups())
+    return d * 86400 + h * 3600 + mi * 60 + s
+
+
+def _rows(resp: dict) -> list[dict]:
+    names = [h["name"] for h in resp.get("columnHeaders", [])]
+    return [dict(zip(names, r)) for r in resp.get("rows", []) or []]
+
+
+class YouTubeCollector:
+    def __init__(self, conn: sqlite3.Connection, creds: Credentials | None = None, today: dt.date | None = None):
+        self.conn = conn
+        creds = creds or credentials_from_env()
+        self.data = build("youtube", "v3", credentials=creds, cache_discovery=False)
+        self.analytics = build("youtubeAnalytics", "v2", credentials=creds, cache_discovery=False)
+        self.today = today or dt.date.today()
+        self.account = ""
+
+    # ---- Data API -------------------------------------------------------
+    def channel(self) -> dict:
+        resp = self.data.channels().list(part="snippet,contentDetails,statistics", mine=True).execute()
+        items = resp.get("items", [])
+        if not items:
+            raise SystemExit("This Google account has no YouTube channel yet.")
+        return items[0]
+
+    def videos(self, uploads_playlist: str) -> list[dict]:
+        ids, token = [], None
+        while True:
+            resp = self.data.playlistItems().list(
+                part="contentDetails", playlistId=uploads_playlist, maxResults=50, pageToken=token
+            ).execute()
+            ids += [it["contentDetails"]["videoId"] for it in resp.get("items", [])]
+            token = resp.get("nextPageToken")
+            if not token:
+                break
+        videos = []
+        for i in range(0, len(ids), 50):
+            resp = self.data.videos().list(part="snippet,contentDetails", id=",".join(ids[i : i + 50])).execute()
+            videos += resp.get("items", [])
+        return videos
+
+    # ---- Analytics API --------------------------------------------------
+    def query(self, **kwargs) -> list[dict]:
+        resp = self.analytics.reports().query(ids="channel==MINE", **kwargs).execute()
+        return _rows(resp)
+
+    def collect(self) -> dict:
+        today = self.today.isoformat()
+        ch = self.channel()
+        self.account = ch["id"]
+        followers = int(ch["statistics"].get("subscriberCount", 0))
+
+        # 1. Video metadata
+        videos = self.videos(ch["contentDetails"]["relatedPlaylists"]["uploads"])
+        for v in videos:
+            dur = parse_iso_duration(v["contentDetails"].get("duration", ""))
+            db.upsert_post(self.conn, {
+                "platform": PLATFORM,
+                "post_id": v["id"],
+                "account": self.account,
+                "title": v["snippet"]["title"],
+                "published_at": v["snippet"]["publishedAt"],
+                "duration_sec": dur,
+                "format": "short" if dur <= SHORTS_MAX_SEC else "long",
+                "url": f"https://www.youtube.com/watch?v={v['id']}",
+                "description": v["snippet"].get("description", ""),
+                "tags": ", ".join(v["snippet"].get("tags", [])),
+            })
+        if not videos:
+            self.conn.commit()
+            return {"videos": 0}
+
+        start = min(v["snippet"]["publishedAt"][:10] for v in videos)
+
+        # 2. Lifetime metrics per video (today's snapshot)
+        base_metrics = "views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage,likes,comments,shares,subscribersGained"
+        try:
+            per_video = self.query(startDate=start, endDate=today, dimensions="video",
+                                   metrics=base_metrics + ",engagedViews", sort="-views", maxResults=200)
+        except HttpError:
+            # engagedViews is not supported for this combination yet: fetch without it
+            per_video = self.query(startDate=start, endDate=today, dimensions="video",
+                                   metrics=base_metrics, sort="-views", maxResults=200)
+        for r in per_video:
+            db.upsert(self.conn, "post_snapshots", {
+                "platform": PLATFORM, "post_id": r["video"], "date": today,
+                "views": r.get("views"), "engaged_views": r.get("engagedViews"),
+                "watch_minutes": r.get("estimatedMinutesWatched"),
+                "avg_view_sec": r.get("averageViewDuration"), "avg_view_pct": r.get("averageViewPercentage"),
+                "likes": r.get("likes"), "comments": r.get("comments"), "shares": r.get("shares"),
+                "saves": None, "subs_gained": r.get("subscribersGained"),
+            })
+
+        # 3. Daily channel numbers, last 35 days (overwritten daily because YouTube data lags 2-3 days)
+        since = (self.today - dt.timedelta(days=35)).isoformat()
+        daily = self.query(startDate=since, endDate=today, dimensions="day",
+                           metrics="views,estimatedMinutesWatched,subscribersGained,subscribersLost", sort="day")
+        for r in daily:
+            db.upsert(self.conn, "account_daily", {
+                "platform": PLATFORM, "account": self.account, "date": r["day"],
+                "views": r["views"], "engaged_views": None, "watch_minutes": r["estimatedMinutesWatched"],
+                "subs_gained": r["subscribersGained"], "subs_lost": r["subscribersLost"],
+                "followers": None,
+            })
+        # Today's subscriber count (YouTube daily data usually only arrives 2-3 days later).
+        db.upsert(self.conn, "account_daily", {
+            "platform": PLATFORM, "account": self.account, "date": today, "followers": followers,
+        })
+
+        # 4. Traffic sources and countries, last 28 days
+        since28 = (self.today - dt.timedelta(days=28)).isoformat()
+        for kind, dim in (("traffic_source", "insightTrafficSourceType"), ("country", "country")):
+            rows = self.query(startDate=since28, endDate=today, dimensions=dim,
+                              metrics="views,estimatedMinutesWatched", sort="-views", maxResults=25)
+            for r in rows:
+                db.upsert(self.conn, "breakdowns", {
+                    "platform": PLATFORM, "account": self.account, "date": today, "kind": kind,
+                    "key": r[dim], "views": r["views"], "watch_minutes": r["estimatedMinutesWatched"],
+                })
+
+        # 5. Retention curves for the latest long videos
+        longs = sorted((v for v in videos if parse_iso_duration(v["contentDetails"].get("duration", "")) > SHORTS_MAX_SEC),
+                       key=lambda v: v["snippet"]["publishedAt"], reverse=True)[:RETENTION_VIDEOS]
+        for v in longs:
+            rows = self.query(startDate=start, endDate=today, dimensions="elapsedVideoTimeRatio",
+                              metrics="audienceWatchRatio", filters=f"video=={v['id']}")
+            for r in rows:
+                db.upsert(self.conn, "retention", {
+                    "platform": PLATFORM, "post_id": v["id"], "date": today,
+                    "elapsed_ratio": r["elapsedVideoTimeRatio"], "watch_ratio": r["audienceWatchRatio"],
+                })
+
+        self.conn.commit()
+        return {"videos": len(videos), "per_video_rows": len(per_video), "daily_rows": len(daily)}
+
+
+
+def apply_change(proposal: dict, creds: Credentials | None = None) -> str:
+    """Change the title/description/tags of one video. Needs a login with write permission (youtube-login --write)."""
+    yt = build("youtube", "v3", credentials=creds or credentials_from_env(), cache_discovery=False)
+    items = yt.videos().list(part="snippet", id=proposal["post_id"]).execute().get("items", [])
+    if not items:
+        raise RuntimeError("Video not found.")
+    snippet = items[0]["snippet"]
+    body = {k: snippet[k] for k in ("title", "description", "categoryId", "tags", "defaultLanguage") if k in snippet}
+    new = proposal["proposed_value"].strip()
+    if proposal["kind"] == "title":
+        if len(new) > 100:
+            raise RuntimeError("Title is longer than 100 characters.")
+        body["title"] = new
+    elif proposal["kind"] == "description":
+        parts = body.get("description", "").split("\n\n", 1)
+        body["description"] = new + ("\n\n" + parts[1] if len(parts) > 1 else "")
+    elif proposal["kind"] == "tags":
+        body["tags"] = [t.strip() for t in new.split(",") if t.strip()]
+    else:
+        raise RuntimeError(f"Kind {proposal['kind']} cannot be executed automatically.")
+    try:
+        yt.videos().update(part="snippet", body={"id": proposal["post_id"], "snippet": body}).execute()
+    except HttpError as e:
+        if e.resp.status in (401, 403):
+            raise RuntimeError("YouTube write permission not granted yet. Log in again with: youtube-login --write") from e
+        raise
+    return f"Video {proposal['kind']} updated on YouTube."

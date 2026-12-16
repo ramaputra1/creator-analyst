@@ -1,0 +1,99 @@
+# AGENTS.md
+
+Guide for AI coding agents (Claude Code, Cursor, Copilot, Windsurf, Codex, and others).
+
+## Project
+
+Social Analyst is Rama's personal desktop app for macOS and Windows: a Tauri 2 shell, a Python FastAPI
+engine as a sidecar, and a React UI. The app reads YouTube, Instagram, Facebook Page, and TikTok
+analytics, writes reports with AI, and only changes an account after Rama approves each proposal.
+Everything in this repo is in English: code, comments, UI text, reports, errors, and docs.
+
+- Spec: `docs/BLUEPRINT.md` (source of truth)
+- Work order and status: `docs/ROADMAP.md`
+- API keys and accounts: `docs/SETUP-API.md`
+
+## Before writing code
+
+1. Read the relevant BLUEPRINT section and the ROADMAP task being worked on.
+2. Work on that task only. Do not work on tasks from other milestones.
+3. Write a short plan (files to change, tests to add). For changes to more than 3 files,
+   wait for Rama's approval.
+4. For third-party SDKs (Anthropic, OpenAI, Gemini, Google APIs, Meta, TikTok, Tauri), check the
+   latest official docs. Never guess function or parameter names.
+5. Ask before adding a new dependency.
+
+## Commands
+
+```bash
+# Python engine
+python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -r requirements.txt pytest                   # after M0.6: -r requirements-dev.txt
+python -m pytest -q
+python -m analyst.cli sample                             # sample data in data/sample.db
+ANALYST_DEV=1 python -m analyst.cli --db data/sample.db serve --host 127.0.0.1   # http://127.0.0.1:8000
+# Windows PowerShell: $env:ANALYST_DEV="1"; python -m analyst.cli --db data/sample.db serve --host 127.0.0.1
+
+# UI
+cd web && npm ci && npm run dev                          # http://localhost:5173, /api forwarded to :8000
+cd web && npm run build
+
+# Desktop (after M2)
+cd desktop && ANALYST_BACKEND_CMD="python -m analyst" npm run tauri dev
+python packaging/build_sidecar.py && cd desktop && npm run tauri build
+```
+
+## Hard rules
+
+1. No code path changes a social media account without a `proposals` row approved by Rama.
+   Executors are only called from `proposals.decide()` and `proposals.revert()`.
+2. Posts with a `campaign_id` (Whop clips) must never be changed. Check it in code, not only in the prompt.
+3. Secrets only go through `analyst/secrets.py`. Never write tokens to the database, logs, files, API
+   responses, or tests. Never create a `.env` with real tokens.
+4. Numbers are computed by `analyst/metrics.py`. The AI only receives the results and is never asked to compute.
+5. The engine only binds to `127.0.0.1`. Never loosen the Host, Origin, or cookie checks.
+6. Engine stdout is only for `ANALYST_READY` and `ANALYST_CMD` lines. Logs go to stderr and a file.
+7. Every AI call goes through `analyst/ai/registry.py` so cost is recorded and the budget is checked.
+8. Tests never call the network. Use fixtures, `FakeProvider`, and the `memory` secrets backend.
+9. Never disable, skip, or weaken tests to make them pass.
+10. All text is in English: UI, reports, error messages, comments, and database status values
+    (`pending`, `executed`, and so on, as listed in the BLUEPRINT).
+11. Business logic is in Python. Rust is only for the window, tray, sidecar, autostart, single instance.
+12. Do not change the Docker files unless asked; they are the old server mode.
+13. Open source repos in BLUEPRINT section 23 are references only. Never copy AGPL or unlicensed
+    code; MIT code may be adapted with its source credited in a comment.
+14. This repo is public. Never commit personal data, real account IDs, tokens, or OAuth client files.
+
+## Code style
+
+- Python 3.12, type hints, small functions, `dataclass` or pydantic. Format and lint with `ruff`.
+- One DB connection per request or job through `db.connect()`. Use `db.upsert` and `db.upsert_post`.
+- Times are stored as UTC ISO 8601. Time-dependent functions take `today` or `now` as a
+  parameter so they can be tested.
+- React: reuse the components in `web/src/components/ui.tsx` and `charts.tsx`; every fetch goes through
+  `web/src/api.ts`; Tailwind; chart rules in BLUEPRINT section 12.
+- Rust: small and clear; `cargo clippy -- -D warnings` clean.
+
+## Definition of done
+
+- New or changed tests exist, and `python -m pytest -q` is green.
+- `npm run build` is green if the UI changed; `cargo clippy` is clean if Rust changed.
+- No secrets in the diff (`git diff | grep -iE "sk-|token|secret"` before committing).
+- The BLUEPRINT is updated if behavior changed; the task is ticked in the ROADMAP.
+
+## Current code map
+
+| Path | Contents |
+| --- | --- |
+| `analyst/db.py` | SQLite schema, `connect()`, `upsert()`, `upsert_post()` |
+| `analyst/collectors/youtube.py` | YouTube collector + `apply_change()` (moves to `actions/` in M6) |
+| `analyst/metrics.py` | Every number for reports and the UI |
+| `analyst/ai.py` | Claude calls (moves to `analyst/ai/` in M4) |
+| `analyst/report.py`, `proposals.py`, `chat.py` | Report, proposal, and Q&A prompts |
+| `analyst/alerts.py` | Alert rules without AI |
+| `analyst/jobs.py` | Scheduled jobs and the no-double-run lock |
+| `analyst/notify.py`, `telegram_bot.py` | Telegram |
+| `analyst/web.py` | FastAPI + scheduler + SPA (split into `analyst/api/` in M1) |
+| `analyst/cli.py` | Commands `serve`, `collect`, `report`, `sample`, and more |
+| `web/src/` | React UI: `App.tsx`, `api.ts`, `pages/*`, `components/*` |
+| `tests/` | 19 pytest tests |
