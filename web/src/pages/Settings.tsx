@@ -1,8 +1,9 @@
 // Settings page: BLUEPRINT section 12.1.
 import { useEffect, useState, type ReactNode } from "react";
 import {
-  api, fmtDateTime, fmtUsd, PLATFORM_LABEL, saveSettings,
-  type AccountProfile, type SecretStatus, type SettingsValues, type Status,
+  api, fmtCost, fmtDateTime, fmtUsd, PLATFORM_LABEL, saveSettings,
+  type AccountProfile, type AiModel, type AiProviderName, type AiProviders, type AiUsage, type SecretStatus,
+  type SettingsValues, type Status,
 } from "../api";
 import { SecretField, StatusBadge, TelegramConnect, useConnections, YouTubeConnect } from "../components/connect";
 import { Button, Card, ErrorNote, Field, Loading, Note, PageHeader, Select, TextInput, Toggle, useApi } from "../components/ui";
@@ -30,7 +31,6 @@ const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((d) => ({
   label: { mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday", fri: "Friday", sat: "Saturday", sun: "Sunday" }[d]!,
 }));
 
-const MODELS = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"].map((e) => ({ value: e, label: e }));
 
 type Msg = { tone: "good" | "error"; text: string } | null;
@@ -69,43 +69,167 @@ function SaveRow({ dirty, saving, onSave, msg }: { dirty: boolean; saving: boole
 const num = (v: string) => (v.trim() === "" ? NaN : Number(v));
 
 // ---- sections ------------------------------------------------------------
-function AiSection({ settings, secrets, status, onSaved, reloadSecrets }: {
-  settings: SettingsValues; secrets: SecretStatus | null; status: Status;
+const PROVIDER_HINT: Record<AiProviderName, string> = {
+  anthropic: "Claude API key from platform.claude.com > API keys. Leave it empty if you signed in with `ant auth login`.",
+  openai: "OpenAI API key from the OpenAI platform dashboard.",
+  gemini: "Gemini API key from Google AI Studio. Read the free tier's data-use terms before using it.",
+  ollama: "Free and local: install Ollama from ollama.com, then run `ollama pull <model>`. Needs 16 GB of RAM or more.",
+};
+const PURPOSE: Record<string, string> = { report: "Reports", proposals: "Proposals", chat: "Ask AI", comment: "Comments", test: "Tests" };
+
+function ModelField({ label, value, onChange, models }: { label: string; value: string; onChange: (v: string) => void; models: AiModel[] }) {
+  const known = models.find((m) => m.id === value);
+  const hint = !value ? "Choose or type a model name."
+    : known?.price ? `US$${known.price.input} input / US$${known.price.output} output per 1M tokens.`
+    : "Price not set: its cost is recorded as US$0.";
+  return (
+    <Field label={label} hint={hint}>
+      <TextInput value={value} list="ai-models" onChange={onChange} />
+    </Field>
+  );
+}
+
+function AiSection({ settings, secrets, onSaved, reloadSecrets }: {
+  settings: SettingsValues; secrets: SecretStatus | null;
   onSaved: (s: SettingsValues) => void; reloadSecrets: () => void;
 }) {
-  const d = useDraft(settings, ["ai.model_report", "ai.model_chat", "ai.effort", "ai.monthly_budget_usd"], onSaved);
-  const budget = settings["ai.monthly_budget_usd"];
+  const d = useDraft(settings, ["ai.provider", "ai.model_report", "ai.model_chat", "ai.effort", "ai.monthly_budget_usd", "ai.ollama_url"], onSaved);
+  const providers = useApi<AiProviders>("/ai/providers");
+  const usage = useApi<AiUsage>("/ai/usage");
+  const provider = d.draft["ai.provider"] as AiProviderName;
+  const models = useApi<AiModel[]>(`/ai/models?provider=${provider}`);
+  const [test, setTest] = useState<{ tone: "good" | "error" | "info"; text: string } | null>(null);
+  const info = providers.data?.providers.find((p) => p.name === provider);
+
+  function choose(name: AiProviderName) {
+    const p = providers.data?.providers.find((x) => x.name === name);
+    d.set("ai.provider", name);
+    const [report, chat] = p?.default_models ?? ["", ""];
+    if (report) d.set("ai.model_report", report);
+    if (chat) d.set("ai.model_chat", chat);
+    setTest(null);
+  }
+  useEffect(() => {
+    // Ollama has no fixed model names: suggest the first installed one.
+    const ids = (models.data ?? []).map((m) => m.id);
+    if (provider !== "ollama" || !ids.length) return;
+    if (!ids.includes(d.draft["ai.model_report"])) d.set("ai.model_report", ids[0]);
+    if (!ids.includes(d.draft["ai.model_chat"])) d.set("ai.model_chat", ids[0]);
+  }, [provider, models.data]);
+
+  async function runTest() {
+    setTest({ tone: "info", text: "Testing…" });
+    try {
+      const r = await api<{ message: string }>("/ai/test", { method: "POST" });
+      setTest({ tone: "good", text: r.message });
+      void usage.reload();
+    } catch (e) {
+      setTest({ tone: "error", text: (e as Error).message });
+    }
+  }
+  const refresh = () => {
+    reloadSecrets();
+    void providers.reload();
+    void models.reload();
+  };
+  const u = usage.data;
+
   return (
     <div className="grid gap-5 lg:grid-cols-2">
-      <Card title="Claude API key">
-        <div className="space-y-3">
-          <SecretField name="anthropic_api_key" label="API key" status={secrets} onSaved={reloadSecrets}
-            hint="From platform.claude.com > API keys. Set a small monthly spend limit there too." />
-          <p className="text-xs text-[var(--text-secondary)]">Other AI providers (OpenAI, Gemini, Ollama) arrive in a later update.</p>
-        </div>
-      </Card>
-      <Card title="Models and budget">
-        <div className="space-y-4">
-          <datalist id="models">{MODELS.map((m) => <option key={m} value={m} />)}</datalist>
-          <Field label="Model for reports and proposals">
-            <TextInput value={d.draft["ai.model_report"]} list="models" onChange={(v) => d.set("ai.model_report", v)} />
-          </Field>
-          <Field label="Model for Ask AI">
-            <TextInput value={d.draft["ai.model_chat"]} list="models" onChange={(v) => d.set("ai.model_chat", v)} />
-          </Field>
-          <Field label="Effort" hint="Higher effort writes better reports and costs more.">
-            <Select value={d.draft["ai.effort"]} onChange={(v) => d.set("ai.effort", v)} options={EFFORTS} />
-          </Field>
-          <Field label="Monthly budget (USD)" hint={`Spent this month: ${fmtUsd(status.ai_cost_month)} of ${fmtUsd(budget)}.`}>
-            <TextInput type="number" min={0} step="any" value={d.draft["ai.monthly_budget_usd"]}
-              onChange={(v) => d.set("ai.monthly_budget_usd", num(v))} />
-          </Field>
-          <SaveRow dirty={d.dirty} saving={d.saving} onSave={d.save} msg={d.msg} />
-        </div>
+      <div className="space-y-5">
+        <Card title="AI provider">
+          <div className="space-y-4">
+            <div role="radiogroup" aria-label="AI provider" className="grid grid-cols-2 gap-2">
+              {(providers.data?.providers ?? []).map((p) => (
+                <button key={p.name} role="radio" aria-checked={provider === p.name} onClick={() => choose(p.name)}
+                  className={`rounded-lg border px-3 py-2 text-left text-sm transition ${provider === p.name
+                    ? "border-[var(--series-1)] bg-[var(--series-1)]/5 font-medium" : "border-black/10 hover:bg-black/5 dark:border-white/15 dark:hover:bg-white/5"}`}>
+                  {p.label}
+                  <span className="block text-xs font-normal text-[var(--text-secondary)]">
+                    {p.name === "ollama" ? "No key needed" : p.configured ? "✓ Key saved" : "– No key yet"}
+                  </span>
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-[var(--text-secondary)]">{PROVIDER_HINT[provider]}</p>
+            {info?.secret && <SecretField key={info.secret} name={info.secret} label={`${info.label} API key`} status={secrets} onSaved={refresh} />}
+            {provider === "ollama" && (
+              <Field label="Ollama address" hint="Only this computer is supported for now.">
+                <TextInput value={d.draft["ai.ollama_url"]} onChange={(v) => d.set("ai.ollama_url", v)} />
+              </Field>
+            )}
+          </div>
+        </Card>
+        <Card title="Models and budget">
+          <div className="space-y-4">
+            <datalist id="ai-models">{(models.data ?? []).map((m) => <option key={m.id} value={m.id} />)}</datalist>
+            <ModelField label="Model for reports and proposals" value={d.draft["ai.model_report"]} models={models.data ?? []}
+              onChange={(v) => d.set("ai.model_report", v)} />
+            <ModelField label="Model for Ask AI" value={d.draft["ai.model_chat"]} models={models.data ?? []}
+              onChange={(v) => d.set("ai.model_chat", v)} />
+            <Field label="Effort" hint="Higher effort writes better reports and costs more. Ollama ignores it.">
+              <Select value={d.draft["ai.effort"]} onChange={(v) => d.set("ai.effort", v)} options={EFFORTS} />
+            </Field>
+            <Field label="Monthly budget (USD)" hint="AI calls stop when the next call would go over it. You get one Telegram message per month.">
+              <TextInput type="number" min={0} step="any" value={d.draft["ai.monthly_budget_usd"]}
+                onChange={(v) => d.set("ai.monthly_budget_usd", num(v))} />
+            </Field>
+            <SaveRow dirty={d.dirty} saving={d.saving} onSave={async () => { await d.save(); refresh(); }} msg={d.msg} />
+            <div className="flex flex-wrap items-center gap-3 border-t border-black/5 pt-4 dark:border-white/10">
+              <Button variant="secondary" onClick={runTest} disabled={d.dirty}>Test {registryLabel(providers.data, settings["ai.provider"])}</Button>
+              <span className="text-xs text-[var(--text-secondary)]">{d.dirty ? "Save first, then test." : "Sends one tiny request."}</span>
+            </div>
+            {test && <Note tone={test.tone}>{test.text}</Note>}
+          </div>
+        </Card>
+      </div>
+      <Card title="Cost this month" action={<button className="text-xs text-[var(--text-secondary)] hover:underline" onClick={() => void usage.reload()}>Reload</button>}>
+        {!u ? <Loading /> : (
+          <div className="space-y-4">
+            <BudgetBar spent={u.total_usd} budget={u.budget_usd} />
+            {!u.items.length ? <p className="text-sm text-[var(--text-secondary)]">No AI calls yet this month.</p> : (
+              <table className="w-full text-sm">
+                <thead className="text-left text-xs text-[var(--text-secondary)]">
+                  <tr><th className="py-1 font-medium">Used for</th><th className="font-medium">Model</th><th className="text-right font-medium">Calls</th><th className="text-right font-medium">Cost</th></tr>
+                </thead>
+                <tbody className="tabular-nums">
+                  {u.items.map((i) => (
+                    <tr key={`${i.provider}-${i.model}-${i.purpose}`} className="border-t border-black/5 dark:border-white/5">
+                      <td className="py-1.5">{PURPOSE[i.purpose] ?? i.purpose}</td>
+                      <td className="max-w-[10rem] truncate" title={i.model}>{i.model}</td>
+                      <td className="text-right">{i.calls}</td>
+                      <td className="text-right">{fmtCost(i.cost_usd)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        )}
       </Card>
     </div>
   );
 }
+
+function BudgetBar({ spent, budget }: { spent: number; budget: number }) {
+  const pct = budget > 0 ? Math.min(100, (spent / budget) * 100) : 100;
+  const over = spent >= budget;
+  return (
+    <div>
+      <div className="flex items-baseline justify-between text-sm">
+        <span className="text-2xl font-semibold tabular-nums">{fmtUsd(spent)}</span>
+        <span className="text-[var(--text-secondary)]">of {fmtUsd(budget)} budget</span>
+      </div>
+      <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--grid)]" role="progressbar" aria-label="AI budget used"
+        aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
+        <div className={`h-full rounded-full ${over ? "bg-[var(--critical)]" : "bg-[var(--series-1)]"}`} style={{ width: `${pct}%` }} />
+      </div>
+      {over && <p className="mt-1 text-xs text-[var(--critical)]">✕ Budget used up: AI calls are stopped until next month.</p>}
+    </div>
+  );
+}
+
+const registryLabel = (p: AiProviders | null, name: string) => p?.providers.find((x) => x.name === name)?.label ?? "AI";
 
 function AccountsSection() {
   const { data, error, reload } = useConnections();
@@ -389,7 +513,7 @@ export default function Settings() {
   const reloadSecrets = () => void secrets.reload();
 
   const body: Record<SectionId, ReactNode> = {
-    ai: <AiSection settings={s} secrets={secrets.data} status={st} onSaved={onSaved} reloadSecrets={reloadSecrets} />,
+    ai: <AiSection settings={s} secrets={secrets.data} onSaved={onSaved} reloadSecrets={reloadSecrets} />,
     accounts: <AccountsSection />,
     telegram: <TelegramSection secrets={secrets.data} reloadSecrets={reloadSecrets} />,
     schedule: <ScheduleSection settings={s} status={st} onSaved={onSaved} />,

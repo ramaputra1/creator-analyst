@@ -8,7 +8,8 @@ import webbrowser
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from analyst import accounts, ai, secrets, settings, telegram_bot
+from analyst import accounts, secrets, settings, telegram_bot
+from analyst.ai import registry
 from analyst.api.deps import Conn, auth
 from analyst.collectors import youtube
 from analyst.oauth import google
@@ -93,7 +94,7 @@ def connections(request: Request, c: Conn):
     out = {"youtube": _youtube(c), "telegram": _telegram(c, request)}
     for platform in ("instagram", "facebook", "tiktok"):
         out[platform] = accounts.get(c, platform)  # M5
-    out["ai"] = {"platform": "ai", "status": "connected" if ai.available() else "not_connected",
+    out["ai"] = {"platform": "ai", "status": "connected" if registry.available(c) else "not_connected",
                  "provider": settings.get(c, "ai.provider")}
     return out
 

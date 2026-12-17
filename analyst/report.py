@@ -6,9 +6,7 @@ import datetime as dt
 import json
 import sqlite3
 
-import anthropic
-
-from analyst import ai
+from analyst.ai import registry
 
 ROLE = """You are a professional social media manager and YouTube/TikTok/Instagram analyst working for {owner}.
 
@@ -66,18 +64,21 @@ def build_prompt(summary: dict, config: dict) -> tuple[str, str]:
     return system, user
 
 
-def write_report(summary: dict, config: dict, client: anthropic.Anthropic | None = None) -> tuple[str, float]:
+def write_report(conn: sqlite3.Connection, summary: dict, config: dict) -> registry.AIResult:
+    """The report text is in .text; a cut-off report gets a note at the end."""
     system, user = build_prompt(summary, config)
-    res = ai.call(system, [{"role": "user", "content": user}], effort=config.get("ai.effort", "high"), client=client)
-    text = res.text + ("\n\n(Report cut off by the length limit.)" if res.truncated else "")
-    return text, res.cost_usd
+    res = registry.complete(conn, "report", system, [{"role": "user", "content": user}])
+    if res.truncated:
+        res.text += "\n\n(Report cut off by the length limit.)"
+    return res
 
 
-def save(conn: sqlite3.Connection, text: str, cost: float, summary: dict) -> int:
+def save(conn: sqlite3.Connection, res: registry.AIResult, summary: dict) -> int:
     cur = conn.execute(
-        "INSERT INTO reports (created_at, period_end, markdown, cost_usd) VALUES (?, ?, ?, ?)",
+        "INSERT INTO reports (created_at, period_end, markdown, cost_usd, provider, model) VALUES (?, ?, ?, ?, ?, ?)",
         (dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
-         next((a.get("data_until") for a in summary.get("accounts", []) if a.get("data_until")), None), text, cost),
+         next((a.get("data_until") for a in summary.get("accounts", []) if a.get("data_until")), None),
+         res.text, res.cost_usd, res.provider, res.model),
     )
     conn.commit()
     return cur.lastrowid

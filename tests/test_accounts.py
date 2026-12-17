@@ -40,7 +40,8 @@ def test_update_rejects_unknown_values(conn):
 def test_ai_cost_month_counts_this_month_only(conn):
     for created, cost in (("2026-12-01T08:00:00+00:00", 0.25), ("2026-12-15T08:00:00+00:00", 0.5),
                           ("2026-11-30T08:00:00+00:00", 9.0), ("2026-12-10T08:00:00+00:00", None)):
-        conn.execute("INSERT INTO reports (created_at, markdown, cost_usd) VALUES (?, '#', ?)", (created, cost))
+        conn.execute("INSERT INTO ai_usage (created_at, provider, model, purpose, cost_usd) "
+                     "VALUES (?, 'anthropic', 'claude-opus-5-5', 'chat', ?)", (created, cost))
     assert metrics.ai_cost_month(conn, dt.date(2026, 12, 16)) == 0.75
     assert metrics.ai_cost_month(conn, dt.date(2027, 1, 2)) == 0
 

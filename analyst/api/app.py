@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from analyst import db, jobs, paths, schedule, security, telegram_bot
+from analyst.api import ai as ai_api
 from analyst.api import (
     campaigns,
     chat,
@@ -97,7 +98,7 @@ def create_app(port: int | None = None, launch_token: str | None = None, dev: bo
     app.include_router(security.router)
     app.include_router(system.public)
     app.include_router(oauth.router)
-    for module in (data, reports, proposals, chat, campaigns, system, settings_api, connections):
+    for module in (data, reports, proposals, chat, campaigns, system, settings_api, connections, ai_api):
         app.include_router(module.router)
     _mount_spa(app)
     return app

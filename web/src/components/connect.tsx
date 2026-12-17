@@ -1,7 +1,10 @@
 // Connection widgets shared by the Settings page and the Welcome wizard.
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
-import { api, deleteSecret, fmtDateTime, putSecret, type Connection, type Connections, type SecretStatus } from "../api";
-import { Badge, Button, Field, Note, TextInput } from "./ui";
+import {
+  api, deleteSecret, fmtDateTime, putSecret, saveSettings,
+  type AiProviderName, type AiProviders, type Connection, type Connections, type SecretStatus,
+} from "../api";
+import { Badge, Button, Field, Note, TextInput, useApi } from "./ui";
 
 // Status is shown with an icon and text, never color alone (BLUEPRINT section 12).
 const STATUS: Record<string, { icon: string; text: string; tone: string }> = {
@@ -249,6 +252,45 @@ export function TelegramConnect({ conn, secrets, onChange }: {
         </div>
       </div>
       {msg && <Note tone={msg.tone}>{msg.text}</Note>}
+    </div>
+  );
+}
+
+// ---- AI (Welcome wizard; the full form is Settings > AI) ----
+export function AiQuickSetup({ secrets, onSaved }: { secrets: SecretStatus | null; onSaved: () => void }) {
+  const providers = useApi<AiProviders>("/ai/providers");
+  const [error, setError] = useState<string | null>(null);
+  const data = providers.data;
+  const active = data?.providers.find((p) => p.name === data.active);
+
+  async function choose(name: AiProviderName) {
+    const p = data?.providers.find((x) => x.name === name);
+    const [report, chat] = p?.default_models ?? ["", ""];
+    try {
+      await saveSettings({ "ai.provider": name, ...(report ? { "ai.model_report": report, "ai.model_chat": chat } : {}) });
+      setError(null);
+      await providers.reload();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  if (!data) return null;
+  return (
+    <div className="space-y-4">
+      <div role="radiogroup" aria-label="AI provider" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {data.providers.map((p) => (
+          <button key={p.name} role="radio" aria-checked={data.active === p.name} onClick={() => choose(p.name)}
+            className={`rounded-lg border px-3 py-2 text-sm transition ${data.active === p.name
+              ? "border-[var(--series-1)] bg-[var(--series-1)]/5 font-medium" : "border-black/10 hover:bg-black/5 dark:border-white/15 dark:hover:bg-white/5"}`}>
+            {p.label}
+          </button>
+        ))}
+      </div>
+      {error && <Note tone="error">{error}</Note>}
+      {active?.secret
+        ? <SecretField key={active.secret} name={active.secret} label={`${active.label} API key`} status={secrets}
+            onSaved={() => { onSaved(); void providers.reload(); }} hint="Set a small monthly spend limit on the provider's site too." />
+        : <Note>Ollama runs on this computer and needs no key. Pick its model later in Settings &gt; AI.</Note>}
     </div>
   );
 }

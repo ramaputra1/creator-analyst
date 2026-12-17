@@ -239,6 +239,8 @@ Changes (migration 2):
 `note`. `proposals.status` values: `pending`, `approved` (notes only), `rejected`,
 `executed`, `failed`, `reverted`, `expired`.
 
+Migration 3 (M4): `chat_messages.cost_usd REAL`, the cost of each AI answer (shown on the Ask page).
+
 ### 5.3 New tables (migration 2)
 
 ```sql
@@ -402,7 +404,7 @@ Notes:
 | `collectors/*` | Read APIs, write snapshots | `Collector.collect(conn, today) -> CollectResult` |
 | `actions/*` | Write to platforms | `Executor.apply(proposal)`, `Executor.revert(action_row)` |
 | `oauth/*` | Account login | `google.start(port, write) -> auth_url`, `google.finish(conn, state, code, error)` |
-| `ai/*` | AI providers | `registry.complete(purpose, system, messages, json_schema=None)` |
+| `ai/*` | AI providers | `registry.complete(conn, purpose, system, messages, json_schema=None)`, `registry.available(conn)`, `registry.month_cost(conn, today)` |
 | `metrics.py` | Every number | `build_summary(conn, config, today)` (exists) |
 | `report.py`, `proposals.py`, `chat.py` | Prompts and AI flow | Exist; AI calls move to `ai.registry` |
 | `outcomes.py` | Outcome tracker | `record_baseline(conn, proposal_id)`, `check_due(conn, today)` |
@@ -477,7 +479,7 @@ Every endpoint under `/api` uses JSON and needs the session cookie, except those
 | `POST /api/proposals/{id}/asset` (multipart) | Upload a thumbnail image | New |
 | `POST /api/proposals/{id}/revert` | Restore the old value | New |
 | `GET /api/outcomes` | Results of executed proposals | New |
-| `GET /api/chat`, `POST /api/chat` | Q&A | Exists |
+| `GET /api/chat`, `POST /api/chat` | Q&A; POST returns `{answer, message}` with `message.cost_usd` | M4 |
 | `GET/POST/DELETE /api/campaigns`, `POST /api/campaigns/link` | Whop | Exists |
 | `GET /api/alerts` | Alert history | Exists |
 | `GET /api/status` | Last jobs, next runs, connection flags, `paused`, `timezone`, `version`, `ai_cost_month` | M3 |
@@ -494,9 +496,10 @@ Every endpoint under `/api` uses JSON and needs the session cookie, except those
 | `POST /api/connections/telegram/pair` | Create a 6-digit pairing code | M3 |
 | `POST /api/imports/tiktok-csv` (multipart) | Import preview | New |
 | `POST /api/imports/{id}/commit` | Save the import | New |
-| `GET /api/ai/usage?month=` | AI cost per month | New |
-| `POST /api/ai/test` | Test the active provider | New |
-| `GET /api/ai/models?provider=` | Model list (Ollama from `/api/tags`) | New |
+| `GET /api/ai/providers` | Providers, which have a key, suggested models, whether prices are known | M4 |
+| `GET /api/ai/usage?month=` | AI cost per month, grouped by provider, model, purpose, plus the budget | M4 |
+| `POST /api/ai/test` | Test the active provider (one tiny call; Ollama: list models only) | M4 |
+| `GET /api/ai/models?provider=` | Model list with prices (Ollama from `/api/tags`) | M4 |
 | `POST /api/system/open-folder` `{which: data, logs}` | Open a folder in Finder/Explorer | M3 |
 | `POST /api/system/backup`, `GET /api/system/export` | Backup (M3) and CSV zip export | Backup M3 |
 
@@ -541,10 +544,24 @@ class AIProvider(Protocol):
 1. Read `ai.provider` and the model for this `purpose` from settings.
 2. Check the budget: this month's total `ai_usage.cost_usd` + the estimated cost of this call. If it
    exceeds `ai.monthly_budget_usd`, raise `BudgetExceeded` with a clear message and send a
-   Telegram notification once per month.
-3. Call the provider. For `json_schema`, validate the result with pydantic; if that fails, retry once
-   with the message "fix the JSON to match the schema".
-4. Record `ai_usage`.
+   Telegram notification once per month (marked in `alert_log` as `AI budget reached (YYYY-MM)`).
+   Estimate = input characters / 4 at the input price + the purpose's expected output tokens.
+3. Call the provider. For `json_schema`, validate the result against the schema
+   (`registry.schema_errors`: type, properties, required, additionalProperties, items, enum,
+   minItems, maxItems); if that fails, retry once with the message "fix the JSON to match the schema".
+   A cut-off JSON answer is an error.
+4. Record `ai_usage` (every call, the retry too) and return `AIResult` (`.data` holds the parsed JSON).
+
+| Purpose | Model setting | Max output tokens | Effort | Expected output (estimate) |
+| --- | --- | --- | --- | --- |
+| `report` | `ai.model_report` | 32,000 | `ai.effort` | 6,000 |
+| `proposals` | `ai.model_report` | 32,000 | `ai.effort` | 4,000 |
+| `chat` | `ai.model_chat` | 8,000 | `medium` | 1,000 |
+| `comment` | `ai.model_chat` | 4,000 | `medium` | 500 |
+| `test` | `ai.model_chat` | 200 | `low` | 10 |
+
+Errors that can be shown to Rama as is raise `AIError` (`BudgetExceeded` is one). Tests set
+`registry.OVERRIDE` to a `FakeProvider` (`tests/conftest.py`, fixture `fake_ai`).
 
 Internal message format: `[{"role": "user" | "assistant", "content": str}]`. Prompts (`report.py`,
 `proposals.py`, `chat.py`) are the same for every provider; providers only adapt the format.
@@ -554,8 +571,8 @@ Internal message format: `[{"role": "user" | "assistant", "content": str}]`. Pro
 | Provider | SDK | JSON output | Notes |
 | --- | --- | --- | --- |
 | Claude (default) | `anthropic` | `output_config.format` json_schema | Move the `analyst/ai.py` code as is: `client.beta.messages.stream`, `output_config={"effort": ...}`, `cache_control={"type": "ephemeral"}`, check `stop_reason` (`refusal`, `max_tokens`). Send `betas=["server-side-fallback-2026-07-01"]` + `fallbacks="default"` only for `claude-opus-5-5` and `claude-sonnet-5-5`; `claude-haiku-5-5` has no server-side fallback. The Opus 5.5 default effort is `medium`, so always send effort explicitly. |
-| OpenAI | `openai` | Structured output JSON schema (strict) | Use the latest official SDK; check the docs before writing code. |
-| Gemini | `google-genai` | `response_mime_type="application/json"` + schema | Flash models have a free tier; check the data-use terms of the free tier. |
+| OpenAI | `openai` | Structured output JSON schema (strict) | Responses API: `responses.create(instructions=..., input=..., reasoning={"effort"}, store=False, text={"format": json_schema})`. A `refusal` content part raises `AIError`; `status: incomplete` = cut off. |
+| Gemini | `google-genai` | `response_mime_type="application/json"` + `response_json_schema` | `ThinkingConfig(thinking_level=...)`; `max` maps to `XHIGH`. Thinking tokens count as output. Flash models have a free tier; check the data-use terms of the free tier. |
 | Ollama | HTTP `POST {ollama_url}/api/chat`, `stream: false` | `format` parameter holding the JSON schema | Free and 100% local. Needs 16 GB of RAM or more for a smart enough model. |
 
 ### 8.3 Built-in prices (`pricing.py`)

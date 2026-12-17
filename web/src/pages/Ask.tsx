@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api, fmtDateTime, type ChatMessage } from "../api";
+import { api, fmtCost, fmtDateTime, type ChatMessage } from "../api";
 import { Button, ErrorNote, Loading, PageHeader, useApi } from "../components/ui";
 
 const SUGGESTIONS = [
@@ -27,8 +27,8 @@ export default function Ask() {
     setBusy(true);
     setErr(null);
     try {
-      const res = await api<{ answer: string }>("/chat", { method: "POST", json: { message: question } });
-      setData((prev) => [...(prev ?? []), { id: -Date.now() - 1, created_at: new Date().toISOString(), source: "web", role: "assistant", content: res.answer }]);
+      const res = await api<{ answer: string; message: ChatMessage }>("/chat", { method: "POST", json: { message: question } });
+      setData((prev) => [...(prev ?? []), res.message]);
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -62,6 +62,7 @@ export default function Ask() {
               <p className="whitespace-pre-wrap leading-relaxed">{m.content}</p>
               <p className={`mt-1 text-[10px] ${m.role === "user" ? "opacity-60" : "text-[var(--text-secondary)]"}`}>
                 {fmtDateTime(m.created_at)}{m.source === "telegram" ? " · Telegram" : ""}
+                {m.role === "assistant" && m.cost_usd != null ? ` · ${fmtCost(m.cost_usd)}` : ""}
               </p>
             </div>
           </div>

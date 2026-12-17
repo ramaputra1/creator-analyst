@@ -5,7 +5,8 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from analyst import ai, chat, settings
+from analyst import chat, settings
+from analyst.ai import registry
 from analyst.api.deps import Conn, auth
 
 router = APIRouter(prefix="/api", dependencies=auth)
@@ -22,6 +23,10 @@ class Question(BaseModel):
 
 @router.post("/chat")
 def ask(body: Question, c: Conn):
-    if not ai.available():
-        raise HTTPException(503, "No Claude API key is set.")
-    return {"answer": chat.answer(c, settings.all(c), body.message, "web")}
+    if not registry.available(c):
+        raise HTTPException(503, registry.not_ready_message(c))
+    try:
+        msg = chat.answer(c, settings.all(c), body.message, "web")
+    except registry.AIError as e:
+        raise HTTPException(502, str(e)) from None
+    return {"answer": msg["content"], "message": msg}

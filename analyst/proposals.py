@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 import sqlite3
 
-from analyst import ai, db, report
+from analyst import db, report
+from analyst.ai import registry
 
 KINDS_APPLICABLE = {"youtube": {"title", "description", "tags"}}
 
@@ -52,14 +53,15 @@ EXTRA = """Current title, description, and tags for the relevant posts:
 ```"""
 
 
-def generate(conn: sqlite3.Connection, summary: dict, config: dict, client=None) -> tuple[list[int], float]:
+def generate(conn: sqlite3.Connection, summary: dict, config: dict) -> tuple[list[int], float]:
     posts = [dict(r) for r in conn.execute(
         "SELECT platform, post_id, title, substr(description, 1, 600) AS description, tags FROM posts "
         "WHERE platform='youtube' ORDER BY published_at DESC LIMIT 40")]
     task = TASK.format(language=config.get("general.language", "English"))
     system = report.role_prompt(config) + "\n\n" + task
     user = report.data_block(summary) + "\n\n" + EXTRA.format(posts=json.dumps(posts, ensure_ascii=False))
-    data, cost = ai.call_json(system, [{"role": "user", "content": user}], SCHEMA, client=client)
+    res = registry.complete(conn, "proposals", system, [{"role": "user", "content": user}], json_schema=SCHEMA)
+    data, cost = res.data or {}, res.cost_usd
     known = {(p["platform"], p["post_id"]): p for p in posts}
     ids = []
     for u in data.get("proposals", [])[:5]:

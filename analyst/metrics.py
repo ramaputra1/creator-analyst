@@ -245,10 +245,6 @@ def build_summary(conn: sqlite3.Connection, config: dict, today: dt.date | None 
 
 
 def ai_cost_month(conn: sqlite3.Connection, today: dt.date) -> float:
-    """AI spend in today's calendar month (US$).
-
-    Until M4 records every AI call in ai_usage, the saved reports are the only cost record."""
-    month = today.strftime("%Y-%m")
-    row = conn.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM reports WHERE substr(created_at, 1, 7) = ?",
-                       (month,)).fetchone()
-    return round(row[0], 4)
+    """AI spend in today's calendar month (US$), from ai_usage (every AI call)."""
+    from analyst.ai import registry
+    return registry.month_cost(conn, today)

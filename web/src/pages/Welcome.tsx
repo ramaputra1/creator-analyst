@@ -1,7 +1,7 @@
 // First-run wizard: BLUEPRINT section 12 (Welcome). Shown while general.welcome_done is false.
 import { useEffect, useState } from "react";
 import { api, saveSettings, type SecretStatus, type Status } from "../api";
-import { SecretField, TelegramConnect, useConnections, YouTubeConnect } from "../components/connect";
+import { AiQuickSetup, TelegramConnect, useConnections, YouTubeConnect } from "../components/connect";
 import { Button, Card, ErrorNote, Loading, Note, useApi } from "../components/ui";
 
 const STEPS = ["AI", "YouTube", "Telegram", "First collection"];
@@ -95,9 +95,8 @@ export default function Welcome({ onDone }: { onDone: () => void }) {
       {!c ? <Loading /> : (
         <>
           {step === 0 && (
-            <Step n={0} title="Connect the AI" intro="Claude writes the weekly report, suggests changes, and answers questions. Numbers are always computed by the app itself.">
-              <SecretField name="anthropic_api_key" label="Claude API key" status={secrets.data} onSaved={() => void reloadAll()}
-                hint="From platform.claude.com > API keys. Set a small monthly spend limit there too." />
+            <Step n={0} title="Choose the AI" intro="The AI writes the weekly report, suggests changes, and answers questions. Numbers are always computed by the app itself. You can switch later in Settings.">
+              <AiQuickSetup secrets={secrets.data} onSaved={() => void reloadAll()} />
             </Step>
           )}
           {step === 1 && (

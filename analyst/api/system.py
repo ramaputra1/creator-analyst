@@ -10,7 +10,8 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from analyst import __version__, ai, jobs, metrics, notify, paths, schedule, settings
+from analyst import __version__, jobs, metrics, notify, paths, schedule, settings
+from analyst.ai import registry
 from analyst.api.deps import Conn, auth
 from analyst.collectors import youtube
 
@@ -36,7 +37,7 @@ def status(request: Request, c: Conn):
             "facebook": False,
             "tiktok": False,
             "telegram": notify.configured(),
-            "claude": ai.available(),
+            "ai": registry.available(c),
         },
         "running_jobs": jobs.running(),
         "next_runs": sched.next_runs() if sched else {},
@@ -49,11 +50,11 @@ def status(request: Request, c: Conn):
 
 
 @router.post("/jobs/{name}")
-def run_job(name: str):
+def run_job(name: str, c: Conn):
     if name not in jobs.JOBS:
         raise HTTPException(404, "Unknown job.")
-    if name == "report" and not ai.available():
-        raise HTTPException(503, "No Claude API key is set.")
+    if name == "report" and not registry.available(c):
+        raise HTTPException(503, registry.not_ready_message(c))
     return {"status": jobs.start(name)}
 
 

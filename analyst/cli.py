@@ -203,9 +203,10 @@ def main(argv: list[str] | None = None) -> None:
             system, user = report.build_prompt(summary, config)
             print(system, "\n\n", user)
             return
-        text, cost = report.write_report(summary, config)
-        report.save(conn, text, cost, summary)
-        print(f"Estimated cost: US${cost:.3f}")
+        res = report.write_report(conn, summary, config)
+        report.save(conn, res, summary)
+        text = res.text
+        print(f"Cost: US${res.cost_usd:.3f} ({res.provider}, {res.model})")
         notify.send(f"Weekly social media report, {dt.date.today():%d %b %Y}\n\n{text}")
 
     elif args.cmd == "campaign-add":

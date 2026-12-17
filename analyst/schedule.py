@@ -13,7 +13,8 @@ import threading
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 
-from analyst import ai, db, jobs, settings
+from analyst import db, jobs, settings
+from analyst.ai import registry
 
 log = logging.getLogger(__name__)
 
@@ -139,7 +140,7 @@ class Schedule:
         now = now or dt.datetime.now(dt.UTC)
         conn = db.connect(jobs.DB_PATH)
         try:
-            due = due_jobs(jobs.last_success(conn), now, settings.all(conn), self.tz, ai.available())
+            due = due_jobs(jobs.last_success(conn), now, settings.all(conn), self.tz, registry.available(conn))
         finally:
             conn.close()
         for job in due:

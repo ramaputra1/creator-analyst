@@ -5,6 +5,8 @@ from types import SimpleNamespace
 import pytest
 
 from analyst import db, proposals, sample
+from analyst.ai import registry
+from analyst.ai.anthropic_provider import AnthropicProvider
 
 
 def fake_client(text):
@@ -30,14 +32,15 @@ def conn(tmp_path):
     return c
 
 
-def test_generate_drops_unknown_posts(conn):
+def test_generate_drops_unknown_posts(conn, monkeypatch):
     payload = {"proposals": [
         {"platform": "youtube", "post_id": "L10", "kind": "title", "new_value": "New title", "reason": "x"},
         {"platform": "youtube", "post_id": "MADE_UP", "kind": "title", "new_value": "y", "reason": "x"},
         {"platform": "youtube", "post_id": "", "kind": "note", "new_value": "Change the thumbnail", "reason": "x"},
     ]}
     client, calls = fake_client(json.dumps(payload))
-    ids, _ = proposals.generate(conn, {"accounts": []}, {}, client=client)
+    monkeypatch.setattr(registry, "OVERRIDE", AnthropicProvider(client=client))
+    ids, _ = proposals.generate(conn, {"accounts": []}, {})
     assert len(ids) == 2
     first = proposals.get(conn, ids[0])
     assert first["current_value"] == "Elijah on Mount Carmel | Bible Sleep Story" or first["current_value"]

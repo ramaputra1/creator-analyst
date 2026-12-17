@@ -121,8 +121,9 @@ def weekly() -> str:
         summary = metrics.build_summary(conn, config)
         if not summary["accounts"]:
             return "Database is empty, report skipped."
-        text, cost = report.write_report(summary, config)
-        report.save(conn, text, cost, summary)
+        res = report.write_report(conn, summary, config)
+        report.save(conn, res, summary)
+        text, cost = res.text, res.cost_usd
         notify.send(f"Weekly social media report\n\n{text}")
         ids, cost2 = proposals.generate(conn, summary, config)
         for pid in ids:

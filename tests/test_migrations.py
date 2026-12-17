@@ -35,8 +35,9 @@ def make_old_db(path):
 
 def test_fresh_db_is_latest(tmp_path):
     conn = db.connect(tmp_path / "new.db")
-    assert db.schema_version(conn) == len(db.MIGRATIONS) == 2
+    assert db.schema_version(conn) == len(db.MIGRATIONS) == 3
     assert NEW_TABLES <= tables(conn)
+    assert "cost_usd" in columns(conn, "chat_messages")
     assert {"description", "tags", "thumbnail_url", "deleted"} <= columns(conn, "posts")
     assert {"executed_at", "reverted_at", "approved_via"} <= columns(conn, "proposals")
 
@@ -45,7 +46,7 @@ def test_migrates_old_db_and_keeps_data(tmp_path):
     path = tmp_path / "old.db"
     make_old_db(path)
     conn = db.connect(path)
-    assert db.schema_version(conn) == 2
+    assert db.schema_version(conn) == 3
     row = conn.execute("SELECT title, campaign_id, description, deleted FROM posts").fetchone()
     assert (row["title"], row["campaign_id"], row["description"], row["deleted"]) == ("Old", "C1", None, 0)
     assert conn.execute("SELECT status FROM proposals").fetchone()["status"] == "pending"
@@ -53,13 +54,13 @@ def test_migrates_old_db_and_keeps_data(tmp_path):
 
 
 def test_migrates_sample_db_from_version_1(tmp_path, monkeypatch):
-    """A DB already at version 1 (current tables, sample data) only gets migration 2."""
+    """A DB already at version 1 (current tables, sample data) gets migrations 2 and 3."""
     path = tmp_path / "v1.db"
     monkeypatch.setattr(db, "MIGRATIONS", db.MIGRATIONS[:1])
     sample.generate(db.connect(path))
     monkeypatch.undo()
     conn = db.connect(path)
-    assert db.schema_version(conn) == 2
+    assert db.schema_version(conn) == 3
     assert conn.execute("SELECT COUNT(*) FROM posts").fetchone()[0] == 44
     assert {"reach", "impressions", "ctr"} <= columns(conn, "post_snapshots")
 
@@ -67,7 +68,7 @@ def test_migrates_sample_db_from_version_1(tmp_path, monkeypatch):
 def test_connect_twice_is_a_no_op(tmp_path):
     db.connect(tmp_path / "t.db").close()
     conn = db.connect(tmp_path / "t.db")
-    assert db.migrate(conn) == 2
+    assert db.migrate(conn) == 3
 
 
 def test_failed_migration_rolls_back(tmp_path, monkeypatch):

@@ -2,6 +2,8 @@ import datetime as dt
 from types import SimpleNamespace
 
 from analyst import alerts, db, metrics, notify, report, sample
+from analyst.ai import registry
+from analyst.ai.anthropic_provider import AnthropicProvider
 from analyst.collectors.youtube import parse_iso_duration
 
 TODAY = dt.date(2026, 12, 15)
@@ -73,7 +75,7 @@ def test_telegram_chunks():
     assert "".join(parts).count("x") == 9000
 
 
-def test_report_uses_text_blocks(tmp_path):
+def test_report_uses_text_blocks(tmp_path, monkeypatch):
     conn = make_db(tmp_path)
     summary = metrics.build_summary(conn, CONFIG, today=TODAY)
     calls = {}
@@ -95,8 +97,13 @@ def test_report_uses_text_blocks(tmp_path):
         return FakeStream()
 
     client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(stream=stream)))
-    text, cost = report.write_report(summary, {}, client=client)
-    assert text == "## Summary\nOK"
-    assert cost > 0
+    monkeypatch.setattr(registry, "OVERRIDE", AnthropicProvider(client=client))
+    res = report.write_report(conn, summary, {})
+    assert res.text == "## Summary\nOK"
+    assert res.cost_usd == 0.014  # 1000 input x $4 + 500 output x $20 per 1M tokens
     assert calls["model"] == "claude-opus-5-5"
+    assert calls["output_config"] == {"effort": "high"}
+    assert calls["betas"] == ["server-side-fallback-2026-07-01"]
+    usage = conn.execute("SELECT provider, model, purpose, input_tokens, cost_usd FROM ai_usage").fetchone()
+    assert tuple(usage) == ("anthropic", "claude-opus-5-5", "report", 1000, 0.014)
     assert "UC_SAMPLE" in calls["messages"][0]["content"]
