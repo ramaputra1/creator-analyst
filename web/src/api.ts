@@ -40,11 +40,15 @@ export type Post = {
   duration_min: number;
   views_total: number | null;
   views_7d: number | null;
-  watch_hours_total: number;
+  watch_hours_total: number | null;
   avg_pct_viewed: number | null;
+  avg_view_sec: number | null;
   likes: number | null;
   comments: number | null;
   shares: number | null;
+  saves: number | null;
+  reach: number | null;
+  skip_rate: number | null;
   subs_gained: number | null;
   campaign_id: string | null;
   url?: string;
@@ -179,6 +183,16 @@ export type AiUsage = {
   items: { provider: string; model: string; purpose: string; calls: number; input_tokens: number; output_tokens: number; cost_usd: number }[];
 };
 
+export type CsvPreview = {
+  id: number;
+  filename: string;
+  headers: string[];
+  fields: string[];
+  mapping: Record<string, string | null>;
+  total: number;
+  sample: { post_id: string; title: string | null; views: number | null; likes: number | null; date: string; error?: string }[];
+};
+
 export type SecretStatus = Record<string, { set: boolean; hint: string | null }>;
 
 export type Connection = {
@@ -187,6 +201,7 @@ export type Connection = {
   display_name: string | null;
   account_id: string | null;
   can_write: number;
+  token_expires_at: string | null;
   last_ok_at: string | null;
   last_error: string | null;
   updated_at: string | null;
@@ -194,9 +209,9 @@ export type Connection = {
 export type Connections = {
   youtube: Connection & { client_json_set: boolean; reporting_jobs: number };
   telegram: Connection & { token_set: boolean; paired: boolean; bot_running: boolean; pairing_active: boolean };
-  instagram: Connection;
-  facebook: Connection;
-  tiktok: Connection;
+  instagram: Connection & { token_set: boolean };
+  facebook: Connection & { app_id: string | null; app_secret_set: boolean; page_id: string | null };
+  tiktok: Connection & { client_key: string | null; client_secret_set: boolean };
   ai: { status: string; provider: string };
 };
 

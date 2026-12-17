@@ -109,12 +109,13 @@ cd desktop/src-tauri && cargo clippy --all-targets -- -D warnings && cargo test
 | `analyst/settings.py` | Non-secret settings in the `settings` table, one-time `config.yaml` import |
 | `analyst/accounts.py` | Connection status per platform (`accounts` table) |
 | `analyst/schedule.py` | APScheduler from settings, catch-up after sleep, pause; `schedule.ACTIVE` |
-| `analyst/oauth/google.py` | YouTube login: client JSON from the keychain, loopback redirect, PKCE |
+| `analyst/oauth/` | `google.py` (YouTube) and `tiktok.py` (TikTok, hex PKCE): loopback redirect logins |
 | `analyst/secrets.py` | Keychain access: `keyring`, `memory`, `env` backends |
 | `analyst/logs.py` | Logging to stderr + `logs/backend.log`, token masking |
 | `analyst/control.py` | `ANALYST_READY`/`ANALYST_CMD` lines, stdin commands, parent watchdog |
 | `analyst/security.py` | `/auth/launch`, session cookie, Host and Origin checks, dev mode |
-| `analyst/collectors/youtube.py` | YouTube collector + `apply_change()` (moves to `actions/` in M6) |
+| `analyst/collectors/` | `base.py` (HTTP retries, metric probing, `AuthError`), `youtube.py` (+ `apply_change()`, moves to `actions/` in M6), `instagram.py`, `facebook.py`, `tiktok.py` |
+| `analyst/imports.py` | TikTok CSV import: preview, column mapping, save |
 | `analyst/metrics.py` | Every number for reports and the UI |
 | `analyst/ai/` | `registry.py` (the only way to call an AI: budget, JSON check, `ai_usage`), `pricing.py`, `base.py`, one `*_provider.py` per provider |
 | `analyst/report.py`, `proposals.py`, `chat.py` | Report, proposal, and Q&A prompts |

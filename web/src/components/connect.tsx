@@ -2,9 +2,10 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import {
   api, deleteSecret, fmtDateTime, putSecret, saveSettings,
-  type AiProviderName, type AiProviders, type Connection, type Connections, type SecretStatus,
+  fmtDate, fmtInt, type AiProviderName, type AiProviders, type Connection, type Connections, type CsvPreview,
+  type SecretStatus,
 } from "../api";
-import { Badge, Button, Field, Note, TextInput, useApi } from "./ui";
+import { Badge, Button, Field, Note, Select, TextInput, useApi } from "./ui";
 
 // Status is shown with an icon and text, never color alone (BLUEPRINT section 12).
 const STATUS: Record<string, { icon: string; text: string; tone: string }> = {
@@ -291,6 +292,261 @@ export function AiQuickSetup({ secrets, onSaved }: { secrets: SecretStatus | nul
         ? <SecretField key={active.secret} name={active.secret} label={`${active.label} API key`} status={secrets}
             onSaved={() => { onSaved(); void providers.reload(); }} hint="Set a small monthly spend limit on the provider's site too." />
         : <Note>Ollama runs on this computer and needs no key. Pick its model later in Settings &gt; AI.</Note>}
+    </div>
+  );
+}
+
+// ---- shared bits for the Meta and TikTok cards ----
+type Msg = { tone: "info" | "good" | "error"; text: string } | null;
+
+function useAction(onChange: () => Promise<Connections | null>) {
+  const [msg, setMsg] = useState<Msg>(null);
+  const [busy, setBusy] = useState(false);
+  async function run<T>(fn: () => Promise<T>, ok: (r: T) => string) {
+    setBusy(true);
+    try {
+      const r = await fn();
+      setMsg({ tone: "good", text: ok(r) });
+      await onChange();
+      return r;
+    } catch (e) {
+      setMsg({ tone: "error", text: (e as Error).message });
+      await onChange();
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }
+  return { msg, setMsg, busy, run };
+}
+
+function Header({ conn, empty, detail }: { conn: Connection; empty: string; detail?: string }) {
+  return (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="text-sm">
+          {conn.display_name ? <span className="font-medium">{conn.display_name}</span> : <span className="text-[var(--text-secondary)]">{empty}</span>}
+          {conn.status !== "not_connected" && (
+            <span className="block text-xs text-[var(--text-secondary)]">
+              Read only{conn.last_ok_at && ` · last OK ${fmtDateTime(conn.last_ok_at)}`}{detail ? ` · ${detail}` : ""}
+            </span>
+          )}
+        </div>
+        <StatusBadge status={conn.status} />
+      </div>
+      <Problem account={conn} />
+    </>
+  );
+}
+
+function Disconnect({ secret, onChange }: { secret: string; onChange: () => Promise<Connections | null> }) {
+  return <Button variant="danger" onClick={async () => { await deleteSecret(secret); await onChange(); }}>Disconnect</Button>;
+}
+
+// ---- Instagram ----
+export function InstagramConnect({ conn, secrets, onChange }: {
+  conn: Connections["instagram"]; secrets: SecretStatus | null; onChange: () => Promise<Connections | null>;
+}) {
+  const a = useAction(onChange);
+  const test = () => a.run(() => api<{ message: string }>("/connections/instagram/test", { method: "POST" }), (r) => r.message);
+  return (
+    <div className="space-y-3">
+      <Header conn={conn} empty="No account yet"
+        detail={conn.token_expires_at ? `token renews itself before ${fmtDate(conn.token_expires_at)}` : undefined} />
+      <SecretField name="instagram_token" label="Access token" status={secrets} onSaved={() => void test()}
+        hint="Long-lived token from the Meta app dashboard (Instagram API with Instagram login). See docs/SETUP-API.md." />
+      {conn.token_set && (
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" onClick={test} disabled={a.busy}>Test</Button>
+          <Disconnect secret="instagram_token" onChange={onChange} />
+        </div>
+      )}
+      {a.msg && <Note tone={a.msg.tone}>{a.msg.text}</Note>}
+    </div>
+  );
+}
+
+// ---- Facebook Page ----
+export function FacebookConnect({ conn, secrets, onChange }: {
+  conn: Connections["facebook"]; secrets: SecretStatus | null; onChange: () => Promise<Connections | null>;
+}) {
+  const [appId, setAppId] = useState(conn.app_id ?? "");
+  const [shortToken, setShortToken] = useState("");
+  const [pages, setPages] = useState<{ id: string; name: string }[] | null>(null);
+  const [page, setPage] = useState("");
+  const a = useAction(onChange);
+
+  async function exchange() {
+    const r = await a.run(() => api<{ id: string; name: string }[]>("/connections/facebook/exchange",
+      { method: "POST", json: { app_id: appId.trim(), short_token: shortToken.trim() } }),
+      (list) => `Found ${list.length} Page(s). Choose one.`);
+    if (r) {
+      setPages(r);
+      setPage(r[0]?.id ?? "");
+      setShortToken("");
+    }
+  }
+  async function choose() {
+    await a.run(() => api<{ message: string }>("/connections/facebook/page", { method: "POST", json: { page_id: page } }), (r) => r.message);
+    setPages(null);
+  }
+  return (
+    <div className="space-y-3">
+      <Header conn={conn} empty="No Page yet" detail={conn.page_id ? "Page token has no expiry date" : undefined} />
+      <Field label="1. App ID"><TextInput value={appId} onChange={setAppId} placeholder="From the Meta app: App settings > Basic" /></Field>
+      <SecretField name="meta_app_secret" label="2. App Secret" status={secrets} onSaved={() => void onChange()} />
+      <Field label="3. Short-lived user token" hint="Graph API Explorer, with pages_show_list, pages_read_engagement, read_insights.">
+        <div className="flex gap-2">
+          <TextInput type="password" value={shortToken} onChange={setShortToken} />
+          <Button onClick={exchange} disabled={a.busy || !appId.trim() || shortToken.trim().length < 20}>Exchange for Page token</Button>
+        </div>
+      </Field>
+      {pages && pages.length > 0 && (
+        <Field label="4. Choose your Page">
+          <div className="flex gap-2">
+            <Select value={page} onChange={setPage} options={pages.map((p) => ({ value: p.id, label: p.name }))} />
+            <Button onClick={choose} disabled={a.busy || !page}>Connect</Button>
+          </div>
+        </Field>
+      )}
+      {conn.status !== "not_connected" && (
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" disabled={a.busy}
+            onClick={() => a.run(() => api<{ message: string }>("/connections/facebook/test", { method: "POST" }), (r) => r.message)}>Test</Button>
+          <Disconnect secret="facebook_page_token" onChange={onChange} />
+        </div>
+      )}
+      {a.msg && <Note tone={a.msg.tone}>{a.msg.text}</Note>}
+    </div>
+  );
+}
+
+// ---- TikTok ----
+export function TikTokConnect({ conn, secrets, onChange }: {
+  conn: Connections["tiktok"]; secrets: SecretStatus | null; onChange: () => Promise<Connections | null>;
+}) {
+  const [key, setKey] = useState(conn.client_key ?? "");
+  const a = useAction(onChange);
+  const poll = usePoll();
+
+  async function connect() {
+    const before = conn.updated_at;
+    const r = await a.run(() => api<{ auth_url: string; opened: boolean }>("/connections/tiktok/start", { method: "POST" }),
+      (x) => (x.opened ? "Your browser opened TikTok's sign-in page. Finish there, then come back here."
+        : `Open this link in your browser to sign in: ${x.auth_url}`));
+    if (!r) return;
+    poll(async () => {
+      const c = await onChange();
+      const done = !!c && c.tiktok.status === "connected" && c.tiktok.updated_at !== before;
+      if (done) a.setMsg({ tone: "good", text: `Connected to ${c!.tiktok.display_name}.` });
+      return done;
+    });
+  }
+  return (
+    <div className="space-y-3">
+      <Header conn={conn} empty="No account yet" detail="the login renews itself daily" />
+      <Field label="1. Client key" hint="From your TikTok for Developers app (sandbox). Redirect URI: http://127.0.0.1:*/oauth/tiktok/callback">
+        <div className="flex gap-2">
+          <TextInput value={key} onChange={setKey} />
+          <Button variant="secondary" disabled={!key.trim() || key.trim() === conn.client_key}
+            onClick={() => a.run(() => api("/connections/tiktok/client-key", { method: "PUT", json: { client_key: key.trim() } }), () => "Client key saved.")}>
+            Save
+          </Button>
+        </div>
+      </Field>
+      <SecretField name="tiktok_client_secret" label="2. Client secret" status={secrets} onSaved={() => void onChange()} />
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={connect} disabled={a.busy || !conn.client_key || !conn.client_secret_set}>
+          {conn.status === "not_connected" ? "Connect TikTok" : "Connect again"}
+        </Button>
+        {conn.status !== "not_connected" && (
+          <>
+            <Button variant="secondary" disabled={a.busy}
+              onClick={() => a.run(() => api<{ message: string }>("/connections/tiktok/test", { method: "POST" }), (r) => r.message)}>Test</Button>
+            <Disconnect secret="tiktok_refresh_token" onChange={onChange} />
+          </>
+        )}
+      </div>
+      {a.msg && <Note tone={a.msg.tone}>{a.msg.text}</Note>}
+    </div>
+  );
+}
+
+// ---- TikTok CSV import ----
+const FIELD_LABEL: Record<string, string> = {
+  post_id: "Video ID", url: "Video link", title: "Title", published_at: "Posted at", views: "Views (required)",
+  likes: "Likes", comments: "Comments", shares: "Shares", saves: "Saves", date: "Data date (empty = today)",
+};
+
+export function TikTokCsvImport() {
+  const [preview, setPreview] = useState<CsvPreview | null>(null);
+  const [mapping, setMapping] = useState<Record<string, string | null>>({});
+  const [msg, setMsg] = useState<Msg>(null);
+
+  async function choose(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const p = await api<CsvPreview>("/imports/tiktok-csv", { method: "POST", json: { filename: file.name, content: await file.text() } });
+      setPreview(p);
+      setMapping(p.mapping);
+      setMsg(null);
+    } catch (err) {
+      setMsg({ tone: "error", text: (err as Error).message });
+    }
+  }
+  async function save() {
+    try {
+      const r = await api<{ saved: number; skipped: number }>(`/imports/${preview!.id}/commit`, { method: "POST", json: { mapping } });
+      setMsg({ tone: "good", text: `Saved ${r.saved} video(s)${r.skipped ? `, skipped ${r.skipped} row(s) without a video id or views` : ""}.` });
+      setPreview(null);
+    } catch (err) {
+      setMsg({ tone: "error", text: (err as Error).message });
+    }
+  }
+  async function cancel() {
+    await api(`/imports/${preview!.id}/cancel`, { method: "POST" });
+    setPreview(null);
+  }
+  const options = [{ value: "", label: "– not in file –" }, ...(preview?.headers ?? []).map((h) => ({ value: h, label: h }))];
+  return (
+    <div className="space-y-3">
+      <Field label="TikTok Studio file (.csv)" hint="TikTok Studio > Analytics > download. Excel files: save as CSV first.">
+        <input type="file" accept=".csv,text/csv" onChange={choose} className="text-sm" />
+      </Field>
+      {preview && (
+        <>
+          <p className="text-sm">{preview.filename}: {fmtInt(preview.total)} row(s). Check which column holds each number.</p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {preview.fields.map((f) => (
+              <Field key={f} label={FIELD_LABEL[f] ?? f}>
+                <Select value={mapping[f] ?? ""} options={options} onChange={(v) => setMapping({ ...mapping, [f]: v || null })} />
+              </Field>
+            ))}
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="text-left text-[var(--text-secondary)]"><tr><th className="py-1">Video</th><th>Title</th><th className="text-right">Views</th><th className="text-right">Likes</th><th /></tr></thead>
+              <tbody className="tabular-nums">
+                {preview.sample.map((r, i) => (
+                  <tr key={i} className="border-t border-black/5 dark:border-white/5">
+                    <td className="py-1">{r.post_id || "–"}</td><td className="max-w-[12rem] truncate">{r.title ?? "–"}</td>
+                    <td className="text-right">{fmtInt(r.views)}</td><td className="text-right">{fmtInt(r.likes)}</td>
+                    <td className="pl-2 text-[var(--critical)]">{r.error ? `✕ ${r.error}` : ""}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="text-xs text-[var(--text-secondary)]">The preview above uses the guessed columns; Save uses your choices.</p>
+          <div className="flex gap-2">
+            <Button onClick={save} disabled={!mapping.views || !(mapping.post_id || mapping.url)}>Save import</Button>
+            <Button variant="secondary" onClick={cancel}>Cancel</Button>
+          </div>
+        </>
+      )}
+      {msg && <Note tone={msg.tone}>{msg.text}</Note>}
     </div>
   );
 }

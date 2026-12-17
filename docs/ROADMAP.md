@@ -128,12 +128,12 @@ recorded per call; going over budget stops the AI with a clear message.
 
 ## M5. Instagram, Facebook, TikTok
 
-- [ ] M5.1 `collectors/base.py`: protocol, `CollectResult`, retries, metric probing.
-- [ ] M5.2 Instagram collector + automatic token refresh.
-- [ ] M5.3 Facebook: Page token exchange + collector.
-- [ ] M5.4 TikTok CSV import (preview, column mapping, save).
-- [ ] M5.5 TikTok Display API (sandbox, PKCE) + daily token refresh.
-- [ ] M5.6 UI: platform filter, per-platform metric columns, connection cards.
+- [x] M5.1 `collectors/base.py`: protocol, `CollectResult`, retries, metric probing.
+- [x] M5.2 Instagram collector + automatic token refresh.
+- [x] M5.3 Facebook: Page token exchange + collector.
+- [x] M5.4 TikTok CSV import (preview, column mapping, save).
+- [x] M5.5 TikTok Display API (sandbox, PKCE) + daily token refresh.
+- [x] M5.6 UI: platform filter, per-platform metric columns, connection cards.
 
 Done when: Overview and Content show all four platforms; Whop clips on Instagram and TikTok are
 linked to campaigns and their estimated payouts show.

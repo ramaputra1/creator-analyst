@@ -21,7 +21,7 @@ from analyst import (
 log = logging.getLogger(__name__)
 
 DB_PATH = str(paths.db_path())  # `serve --db` and the tests point this somewhere else
-JOBS = ("collect", "alerts", "report", "backup")
+JOBS = ("collect", "alerts", "report", "backup", "refresh_tokens")
 _running: set[str] = set()
 _lock = threading.Lock()
 
@@ -82,19 +82,69 @@ def _collect_youtube(conn) -> str:
     return f"YouTube {result}"
 
 
-def collect() -> str:
+LABELS = {"instagram": "Instagram", "facebook": "Facebook", "tiktok": "TikTok"}
+
+
+def _other_collectors() -> list:
+    from analyst.collectors import facebook, instagram, tiktok
+    return [instagram.InstagramCollector(), facebook.FacebookCollector(), tiktok.TikTokCollector()]
+
+
+def _collect_one(conn, collector, today: dt.date) -> str:
+    """Run one collector; a failure is recorded in accounts and never stops the other platforms."""
+    from analyst.collectors.base import AuthError
+    label = LABELS.get(collector.platform, collector.platform)
+    try:
+        result = collector.collect(conn, today)
+    except AuthError as e:
+        conn.rollback()
+        accounts.failed(conn, collector.platform, str(e), needs_login=True)
+        log.warning("%s collect: %s", label, e)
+        return f"{label}: login expired, connect again in Settings"
+    except Exception as e:  # noqa: BLE001
+        conn.rollback()
+        accounts.failed(conn, collector.platform, str(e))
+        log.warning("%s collect failed: %s", label, e)
+        return f"{label}: failed ({e})"
+    accounts.connected_ok(conn, collector.platform)
+    return f"{label}: {result}"
+
+
+def collect(today: dt.date | None = None) -> str:
     def work(conn):
         from analyst.collectors import youtube
+        day = today or dt.date.today()
         done = []
         if youtube.connected():
             done.append(_collect_youtube(conn))
-        # M5: Instagram, Facebook, TikTok.
+        for collector in _other_collectors():
+            if collector.is_configured():
+                done.append(_collect_one(conn, collector, day))
         if not done:
             return "No accounts connected yet."
         if all("failed" in d or "expired" in d for d in done):
             raise RuntimeError("; ".join(done))
         return "; ".join(done)
     return _run("collect", work)
+
+
+def refresh_tokens(now: dt.datetime | None = None) -> str:
+    """Keep the Instagram (60 days) and TikTok (refresh token, 180 days) logins alive."""
+    def work(conn):
+        from analyst.collectors import instagram, tiktok
+        from analyst.collectors.base import AuthError
+        t = now or dt.datetime.now(dt.UTC)
+        done = []
+        for platform, fn in (("instagram", instagram.refresh_token), ("tiktok", tiktok.refresh)):
+            try:
+                done.append(f"{LABELS[platform]}: {fn(conn, t)}")
+            except AuthError as e:
+                accounts.failed(conn, platform, str(e), needs_login=True)
+                done.append(f"{LABELS[platform]}: login expired")
+            except Exception as e:  # noqa: BLE001
+                done.append(f"{LABELS[platform]}: failed ({e})")
+        return "; ".join(done)
+    return _run("refresh_tokens", work)
 
 
 def backup() -> str:
@@ -132,4 +182,5 @@ def weekly() -> str:
     return _run("report", work)
 
 
-FUNCTIONS = {"collect": collect, "alerts": check_alerts, "report": weekly, "backup": backup}
+FUNCTIONS = {"collect": collect, "alerts": check_alerts, "report": weekly, "backup": backup,
+             "refresh_tokens": refresh_tokens}

@@ -5,7 +5,10 @@ import {
   type AccountProfile, type AiModel, type AiProviderName, type AiProviders, type AiUsage, type SecretStatus,
   type SettingsValues, type Status,
 } from "../api";
-import { SecretField, StatusBadge, TelegramConnect, useConnections, YouTubeConnect } from "../components/connect";
+import {
+  FacebookConnect, InstagramConnect, SecretField, TelegramConnect, TikTokConnect, TikTokCsvImport, useConnections,
+  YouTubeConnect,
+} from "../components/connect";
 import { Button, Card, ErrorNote, Field, Loading, Note, PageHeader, Select, TextInput, Toggle, useApi } from "../components/ui";
 
 const SECTIONS = [
@@ -24,6 +27,7 @@ const JOBS: Record<string, string> = {
   alerts: "Check alerts",
   report: "Weekly report + proposals",
   backup: "Back up the database",
+  refresh_tokens: "Refresh Instagram and TikTok logins",
 };
 
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((d) => ({
@@ -231,26 +235,21 @@ function BudgetBar({ spent, budget }: { spent: number; budget: number }) {
 
 const registryLabel = (p: AiProviders | null, name: string) => p?.providers.find((x) => x.name === name)?.label ?? "AI";
 
-function AccountsSection() {
+function AccountsSection({ secrets, reloadSecrets }: { secrets: SecretStatus | null; reloadSecrets: () => void }) {
   const { data, error, reload } = useConnections();
   if (error) return <ErrorNote message={error} />;
   if (!data) return <Loading />;
+  const onChange = async () => {
+    reloadSecrets();
+    return reload();
+  };
   return (
     <div className="grid gap-5 lg:grid-cols-2">
       <Card title="YouTube"><YouTubeConnect conn={data.youtube} onChange={reload} /></Card>
-      <Card title="Other platforms">
-        <ul className="divide-y divide-black/5 dark:divide-white/5">
-          {(["instagram", "facebook", "tiktok"] as const).map((p) => (
-            <li key={p} className="flex items-center justify-between py-3 text-sm">
-              <span className="font-medium">{PLATFORM_LABEL[p]}</span>
-              <span className="flex items-center gap-2">
-                <span className="text-xs text-[var(--text-secondary)]">Coming in a later update</span>
-                <StatusBadge status={data[p].status} />
-              </span>
-            </li>
-          ))}
-        </ul>
-      </Card>
+      <Card title="Instagram"><InstagramConnect conn={data.instagram} secrets={secrets} onChange={onChange} /></Card>
+      <Card title="Facebook Page"><FacebookConnect conn={data.facebook} secrets={secrets} onChange={onChange} /></Card>
+      <Card title="TikTok"><TikTokConnect conn={data.tiktok} secrets={secrets} onChange={onChange} /></Card>
+      <Card title="TikTok CSV import" className="lg:col-span-2"><TikTokCsvImport /></Card>
     </div>
   );
 }
@@ -514,7 +513,7 @@ export default function Settings() {
 
   const body: Record<SectionId, ReactNode> = {
     ai: <AiSection settings={s} secrets={secrets.data} onSaved={onSaved} reloadSecrets={reloadSecrets} />,
-    accounts: <AccountsSection />,
+    accounts: <AccountsSection secrets={secrets.data} reloadSecrets={reloadSecrets} />,
     telegram: <TelegramSection secrets={secrets.data} reloadSecrets={reloadSecrets} />,
     schedule: <ScheduleSection settings={s} status={st} onSaved={onSaved} />,
     goals: <GoalsSection settings={s} onSaved={onSaved} />,

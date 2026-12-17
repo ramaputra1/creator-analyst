@@ -111,6 +111,34 @@ export default function Overview() {
             </div>
           )}
 
+          {s.accounts.some((a) => a.platform !== "youtube") && (
+            <Card title="All platforms, last 7 days">
+              <table className="w-full text-sm">
+                <thead className="text-left text-xs text-[var(--text-secondary)]">
+                  <tr><th className="py-1 font-medium">Platform</th><th className="text-right font-medium">Views</th>
+                    <th className="text-right font-medium">vs last week</th><th className="text-right font-medium">Followers</th>
+                    <th className="text-right font-medium">Data through</th></tr>
+                </thead>
+                <tbody className="tabular-nums">
+                  {s.accounts.map((a) => {
+                    const d = a.change_pct?.views;
+                    return (
+                      <tr key={a.platform + a.account} className="border-t border-black/5 dark:border-white/5">
+                        <td className="py-2 font-medium">{PLATFORM_LABEL[a.platform] ?? a.platform}</td>
+                        <td className="text-right">{a.this_week ? fmtInt(a.this_week.views) : "–"}</td>
+                        <td className={`text-right ${d == null ? "" : d >= 0 ? "text-[var(--good)]" : "text-[var(--critical)]"}`}>
+                          {d == null ? "–" : `${d >= 0 ? "▲" : "▼"} ${fmt(Math.abs(d), 1)}%`}
+                        </td>
+                        <td className="text-right">{fmtInt(a.followers)}</td>
+                        <td className="text-right text-[var(--text-secondary)]">{a.data_until ? fmtDate(a.data_until) : "–"}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </Card>
+          )}
+
           {yt?.monetization_progress && (
             <Card title="YouTube monetization progress">
               <div className="grid gap-6 md:grid-cols-2">

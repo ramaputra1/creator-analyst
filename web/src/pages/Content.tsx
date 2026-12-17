@@ -2,19 +2,41 @@ import { useMemo, useState } from "react";
 import { fmt, fmtInt, PLATFORM_LABEL, type Post } from "../api";
 import { Card, Empty, ErrorNote, Loading, PageHeader, useApi } from "../components/ui";
 
-type Key = "title" | "age_days" | "views_total" | "views_7d" | "ratio_vs_median" | "avg_pct_viewed" | "watch_hours_total";
+type Key = "title" | "age_days" | "views_total" | "views_7d" | "ratio_vs_median" | "avg_pct_viewed" | "watch_hours_total"
+  | "avg_view_sec" | "likes" | "comments" | "shares" | "saves" | "reach" | "skip_rate";
+type Col = { key: Key; label: string; num?: boolean; show?: (p: Post) => string };
 
-const COLS: { key: Key; label: string; num?: boolean }[] = [
+const pct = (v: number | null) => (v === null ? "–" : `${fmt(v, 1)}%`);
+const sec = (v: number | null) => (v === null ? "–" : `${fmt(v, 1)} s`);
+
+const BASE: Col[] = [
   { key: "title", label: "Title" },
-  { key: "age_days", label: "Age (days)", num: true },
-  { key: "views_total", label: "Total views", num: true },
-  { key: "views_7d", label: "7-day views", num: true },
-  { key: "ratio_vs_median", label: "vs median", num: true },
-  { key: "avg_pct_viewed", label: "% viewed", num: true },
-  { key: "watch_hours_total", label: "Watch hours", num: true },
+  { key: "age_days", label: "Age (days)", num: true, show: (p) => fmtInt(p.age_days) },
+  { key: "views_total", label: "Total views", num: true, show: (p) => fmtInt(p.views_total) },
+  { key: "views_7d", label: "7-day views", num: true, show: (p) => fmtInt(p.views_7d) },
+  { key: "ratio_vs_median", label: "vs median", num: true, show: (p) => (p.ratio_vs_median === null ? "–" : `${fmt(p.ratio_vs_median, 2)}×`) },
 ];
+const C: Record<string, Col> = {
+  avg_pct_viewed: { key: "avg_pct_viewed", label: "% viewed", num: true, show: (p) => pct(p.avg_pct_viewed) },
+  watch_hours_total: { key: "watch_hours_total", label: "Watch hours", num: true, show: (p) => (p.watch_hours_total === null ? "–" : fmt(p.watch_hours_total, 1)) },
+  avg_view_sec: { key: "avg_view_sec", label: "Avg watch", num: true, show: (p) => sec(p.avg_view_sec) },
+  likes: { key: "likes", label: "Likes", num: true, show: (p) => fmtInt(p.likes) },
+  comments: { key: "comments", label: "Comments", num: true, show: (p) => fmtInt(p.comments) },
+  shares: { key: "shares", label: "Shares", num: true, show: (p) => fmtInt(p.shares) },
+  saves: { key: "saves", label: "Saves", num: true, show: (p) => fmtInt(p.saves) },
+  reach: { key: "reach", label: "Reach", num: true, show: (p) => fmtInt(p.reach) },
+  skip_rate: { key: "skip_rate", label: "Skip rate", num: true, show: (p) => pct(p.skip_rate) },
+};
+// Each platform reports different numbers: show the ones it has.
+const EXTRA: Record<string, Col[]> = {
+  all: [C.likes, C.comments, C.shares],
+  youtube: [C.avg_pct_viewed, C.watch_hours_total, C.likes],
+  instagram: [C.reach, C.avg_view_sec, C.skip_rate, C.likes, C.saves, C.shares],
+  facebook: [C.avg_view_sec, C.watch_hours_total],
+  tiktok: [C.likes, C.comments, C.shares, C.saves],
+};
 
-const FORMAT: Record<string, string> = { long: "Long", short: "Short", clip: "Clip" };
+const FORMAT: Record<string, string> = { long: "Long", short: "Short", clip: "Clip", post: "Photo post" };
 
 export default function Content() {
   const { data, error, loading } = useApi<Post[]>("/posts");
@@ -38,6 +60,7 @@ export default function Content() {
   if (loading) return <Loading />;
   if (error) return <ErrorNote message={error} />;
   const platforms = [...new Set((data ?? []).map((p) => p.platform!))];
+  const cols = [...BASE, ...(EXTRA[platform] ?? EXTRA.all)];
   const select = "rounded-lg border border-black/10 bg-[var(--surface)] px-3 py-2 text-sm dark:border-white/15";
 
   return (
@@ -54,6 +77,7 @@ export default function Content() {
           <option value="long">Long video</option>
           <option value="short">Short</option>
           <option value="clip">Clip</option>
+          <option value="post">Photo post</option>
         </select>
       </div>
       <Card className="overflow-hidden p-0">
@@ -62,7 +86,7 @@ export default function Content() {
             <table className="w-full text-sm">
               <thead className="border-b border-black/5 text-left text-xs text-[var(--text-secondary)] dark:border-white/5">
                 <tr>
-                  {COLS.map((c) => (
+                  {cols.map((c) => (
                     <th key={c.key} className={`cursor-pointer select-none px-4 py-3 font-medium ${c.num ? "text-right" : ""}`}
                       onClick={() => setSort((s) => ({ key: c.key, desc: s.key === c.key ? !s.desc : true }))}>
                       {c.label}{sort.key === c.key ? (sort.desc ? " ↓" : " ↑") : ""}
@@ -80,14 +104,12 @@ export default function Content() {
                         {p.campaign_id ? ` · campaign ${p.campaign_id}` : ""}
                       </p>
                     </td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">{fmtInt(p.age_days)}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">{fmtInt(p.views_total)}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">{fmtInt(p.views_7d)}</td>
-                    <td className={`px-4 py-2.5 text-right tabular-nums ${p.ratio_vs_median !== null && p.ratio_vs_median < 0.5 ? "text-[var(--critical)]" : ""}`}>
-                      {p.ratio_vs_median === null ? "–" : `${fmt(p.ratio_vs_median, 2)}×`}
-                    </td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">{p.avg_pct_viewed === null ? "–" : `${fmt(p.avg_pct_viewed, 1)}%`}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">{fmt(p.watch_hours_total, 1)}</td>
+                    {cols.slice(1).map((c) => (
+                      <td key={c.key} className={`px-4 py-2.5 text-right tabular-nums ${
+                        c.key === "ratio_vs_median" && p.ratio_vs_median !== null && p.ratio_vs_median < 0.5 ? "text-[var(--critical)]" : ""}`}>
+                        {c.show!(p)}
+                      </td>
+                    ))}
                   </tr>
                 ))}
               </tbody>

@@ -111,6 +111,9 @@ def generate(conn: sqlite3.Connection, today: dt.date | None = None, seed: int =
         db.upsert(conn, "post_snapshots", {"platform": "tiktok", "post_id": pid, "date": today.isoformat(),
                                            "views": int(rng.lognormvariate(9, 1)), "likes": 100, "comments": 5, "shares": 9})
 
+    # A few Instagram Reels and Facebook videos, so every platform shows up in the UI
+    _other_platforms(conn, rng, today)
+
     # Sample report and proposals so the web UI can be tried out
     conn.execute("INSERT INTO reports (created_at, period_end, markdown, cost_usd) VALUES (?, ?, ?, ?)", (
         f"{today.isoformat()}T00:05:00+00:00", (today - dt.timedelta(days=2)).isoformat(),
@@ -125,3 +128,26 @@ def generate(conn: sqlite3.Connection, today: dt.date | None = None, seed: int =
         conn.execute("INSERT INTO proposals (created_at, platform, post_id, kind, current_value, proposed_value, reason) "
                      "VALUES (?, 'youtube', ?, ?, ?, ?, ?)", (f"{today.isoformat()}T00:06:00+00:00", pid, kind, cur, new, why))
     conn.commit()
+
+
+def _other_platforms(conn: sqlite3.Connection, rng: random.Random, today: dt.date) -> None:
+    for platform, acc, count, followers in (("instagram", "ig_sample", 6, 850), ("facebook", "fb_sample", 4, 310)):
+        for i in range(30, 0, -1):
+            day = today - dt.timedelta(days=i)
+            db.upsert(conn, "account_daily", {"platform": platform, "account": acc, "date": day.isoformat(),
+                                              "views": int(rng.uniform(150, 400)), "subs_gained": rng.randint(0, 6)})
+        db.upsert(conn, "account_daily", {"platform": platform, "account": acc, "date": today.isoformat(),
+                                          "followers": followers})
+        for n in range(count):
+            pid = f"{platform[:2].upper()}{n}"
+            pub = today - dt.timedelta(days=3 + n * 6)
+            db.upsert_post(conn, {"platform": platform, "post_id": pid, "account": acc,
+                                  "title": f"Sample {platform} reel {n + 1}", "published_at": pub.isoformat() + "T12:00:00Z",
+                                  "duration_sec": 30, "format": "short",
+                                  "url": f"https://example.com/{platform}/{pid}"})
+            for back in (8, 0):
+                views = int(rng.lognormvariate(7, 0.8)) * (1 if back else 2)
+                db.upsert(conn, "post_snapshots", {
+                    "platform": platform, "post_id": pid, "date": (today - dt.timedelta(days=back)).isoformat(),
+                    "views": views, "likes": views // 20, "saves": views // 90,  # schema v1 columns only
+                    "avg_view_sec": rng.uniform(5, 14)})

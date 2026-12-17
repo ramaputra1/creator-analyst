@@ -23,6 +23,7 @@ from analyst.api import (
     reports,
     system,
 )
+from analyst.api import imports as imports_api
 from analyst.api import settings as settings_api
 
 log = logging.getLogger(__name__)
@@ -98,7 +99,8 @@ def create_app(port: int | None = None, launch_token: str | None = None, dev: bo
     app.include_router(security.router)
     app.include_router(system.public)
     app.include_router(oauth.router)
-    for module in (data, reports, proposals, chat, campaigns, system, settings_api, connections, ai_api):
+    for module in (data, reports, proposals, chat, campaigns, system, settings_api, connections, ai_api,
+                   imports_api):
         app.include_router(module.router)
     _mount_spa(app)
     return app

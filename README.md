@@ -90,11 +90,12 @@ analyst/
   secrets.py             keychain access (keyring, memory, env backends)
   accounts.py            connection status per platform (accounts table)
   schedule.py            scheduler from settings, catch-up, pause
-  oauth/google.py        YouTube login in the browser (loopback + PKCE)
+  oauth/                 YouTube and TikTok logins in the browser (loopback + PKCE)
   logs.py                logging to stderr + logs/backend.log, tokens masked
   telegram_bot.py        two-way Telegram bot
   jobs.py                jobs: collect, alerts, report + proposals, backup
-  collectors/youtube.py  YouTube Data API + Analytics API (+ metadata changes after approval)
+  collectors/            YouTube, Instagram, Facebook Page, TikTok (+ base.py: retries, metric probing)
+  imports.py             TikTok Studio CSV import
   metrics.py             every number is computed here
   report.py, chat.py     report and Q&A prompts
   proposals.py           AI proposals and their execution

@@ -61,7 +61,7 @@ def test_migrates_sample_db_from_version_1(tmp_path, monkeypatch):
     monkeypatch.undo()
     conn = db.connect(path)
     assert db.schema_version(conn) == 3
-    assert conn.execute("SELECT COUNT(*) FROM posts").fetchone()[0] == 44
+    assert conn.execute("SELECT COUNT(*) FROM posts").fetchone()[0] == 54
     assert {"reach", "impressions", "ctr"} <= columns(conn, "post_snapshots")
 
 

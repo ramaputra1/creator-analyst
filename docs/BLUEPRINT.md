@@ -356,6 +356,10 @@ Non-secret settings are stored as JSON per key. `settings.py` holds `DEFAULTS` a
 | `telegram.chat_id` | `null` | Filled in automatically through pairing |
 | `youtube.reporting_jobs` | `[]` | YouTube Reporting API job ids created at login (reach reports, used in M8) |
 | `outcomes` | `{"min_views": 200, "threshold_pct": 10}` | Outcome tracker thresholds |
+| `facebook.app_id` | `null` | Meta App ID used for the Page token exchange |
+| `facebook.page_id` | `null` | The Page chosen after the exchange |
+| `tiktok.client_key` | `null` | TikTok developer app client key (the secret is in the keychain) |
+| `cache.meta_metrics` | `{}` | Metric probing: the metrics that worked per kind (`ig_reel`, `ig_post`, `fb_reel`, `fb_video`, `fb_page`) |
 
 ### 5.5 Secrets (keychain)
 
@@ -401,9 +405,10 @@ Notes:
 | `security.py` | Local access | `/auth/launch` handler, Host/Origin/cookie middleware |
 | `control.py` | Protocol with the shell | `announce_ready(port)`, `send_cmd(dict)`, `watch_stdin(handlers)`, `watch_parent(pid)` |
 | `logs.py` | Logging | `setup()`: stderr + `logs/backend.log` (5 × 2 MB), `mask(text)` for tokens |
-| `collectors/*` | Read APIs, write snapshots | `Collector.collect(conn, today) -> CollectResult` |
+| `collectors/*` | Read APIs, write snapshots | `Collector.collect(conn, today) -> CollectResult`; `base.py`: `HTTP` (timeout, retries), `probe()`, `AuthError` |
+| `imports.py` | TikTok CSV import | `preview(conn, filename, content, today)`, `commit(conn, id, mapping, today)` |
 | `actions/*` | Write to platforms | `Executor.apply(proposal)`, `Executor.revert(action_row)` |
-| `oauth/*` | Account login | `google.start(port, write) -> auth_url`, `google.finish(conn, state, code, error)` |
+| `oauth/*` | Account login | `google.start(port, write) -> auth_url`, `google.finish(...)`; `tiktok.start(conn, port)`, `tiktok.finish(...)` |
 | `ai/*` | AI providers | `registry.complete(conn, purpose, system, messages, json_schema=None)`, `registry.available(conn)`, `registry.month_cost(conn, today)` |
 | `metrics.py` | Every number | `build_summary(conn, config, today)` (exists) |
 | `report.py`, `proposals.py`, `chat.py` | Prompts and AI flow | Exist; AI calls move to `ai.registry` |
@@ -436,7 +441,11 @@ Collector rules:
   drop that metric, retry the request, and record it in `notes`. The list of metrics that worked is
   stored in the `cache.meta_metrics` setting so they are not retried every day. Meta often renames metrics.
 - If a token is rejected (401/190), set `accounts.status = 'needs_login'` and do not crash other jobs.
-- Every request has a 30-second timeout and 3 retries with backoff for 429/5xx.
+- Every request has a 30-second timeout and 3 retries with backoff for 429/5xx (`collectors/base.HTTP`).
+- Insights are read for posts from the last 90 days plus every Whop clip; older posts keep their
+  metadata only. Metrics a platform does not report stay `NULL` and show as "–", never as 0.
+- `jobs.collect` runs every configured collector; one failing platform is recorded in `accounts`
+  and never stops the others.
 
 ### 6.2 Executor interface
 
@@ -491,11 +500,12 @@ Every endpoint under `/api` uses JSON and needs the session cookie, except those
 | `POST /api/connections/{platform}/test` | Test a connection | M3 (YouTube, Telegram) |
 | `POST /api/connections/youtube/start` `{write}` | Open the browser for Google consent | M3 |
 | `GET /oauth/google/callback` | OAuth callback, validated with `state` (one use, 10 minutes) | M3, no cookie |
-| `POST /api/connections/tiktok/start`, `GET /oauth/tiktok/callback` | TikTok login (PKCE) | New |
-| `POST /api/connections/facebook/exchange` `{app_id, short_token}` | Exchange for a Page token | New |
+| `PUT /api/connections/tiktok/client-key`, `POST /api/connections/tiktok/start`, `GET /oauth/tiktok/callback` | TikTok login (PKCE) | M5, callback without cookie |
+| `POST /api/connections/facebook/exchange` `{app_id, short_token}` | Exchange for a Page token; returns Page ids and names only | M5 |
+| `POST /api/connections/facebook/page` `{page_id}` | Save the chosen Page's token (kept in memory 10 minutes after the exchange) | M5 |
 | `POST /api/connections/telegram/pair` | Create a 6-digit pairing code | M3 |
-| `POST /api/imports/tiktok-csv` (multipart) | Import preview | New |
-| `POST /api/imports/{id}/commit` | Save the import | New |
+| `POST /api/imports/tiktok-csv` `{filename, content}` | Import preview. The UI sends the file text as JSON, so no multipart dependency | M5 |
+| `POST /api/imports/{id}/commit` `{mapping}`, `POST /api/imports/{id}/cancel` | Save or cancel the import | M5 |
 | `GET /api/ai/providers` | Providers, which have a key, suggested models, whether prices are known | M4 |
 | `GET /api/ai/usage?month=` | AI cost per month, grouped by provider, model, purpose, plus the budget | M4 |
 | `POST /api/ai/test` | Test the active provider (one tiny call; Ollama: list models only) | M4 |
@@ -997,10 +1007,15 @@ stays. Auto-update with `tauri-plugin-updater` can be added in M8.
   days left: `GET https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=...`.
   The new token is valid for 60 days from the refresh.
 - Data: profile (`username`, `followers_count`, `media_count`) stored daily; media list with
-  paging; insights per Reel: `views`, `reach`, `likes`, `comments`, `shares`, `saved`, `reposts`,
-  `ig_reels_avg_watch_time`, `ig_reels_video_view_total_time`, `reels_skip_rate` (use metric
-  probing). Data can lag up to 48 hours.
-- Keep the Graph API version in one constant; check Meta's changelog during implementation.
+  paging (`caption` and `media_product_type` may be Facebook-Login-only: the request falls back to
+  basic fields); insights per Reel: `views`, `reach`, `likes`, `comments`, `shares`, `saved`,
+  `total_interactions`, `ig_reels_avg_watch_time` (ms), `ig_reels_video_view_total_time` (ms),
+  `reels_skip_rate` (metric probing). `reposts` is not available with Instagram Login. Account:
+  `reach` and `follower_count` as `metric_type=time_series` (last 30 days; `follower_count` needs
+  100+ followers), `views` as `total_value` per day (missing days of the last 28 are filled in).
+  Data can lag up to 48 hours.
+- Graph API version: `VERSION = "v27.0"` in `collectors/instagram.py` (also used for Facebook).
+- After a token is pasted and tested, `token_expires_at` is set to 60 days ahead.
 
 ### 19.3 Facebook Page
 
@@ -1010,23 +1025,34 @@ stays. Auto-update with `tauri-plugin-updater` can be added in M8.
   (`grant_type=fb_exchange_token` with the App ID and App Secret) for a 60-day user token, then
   fetches the Page token from `/me/accounts`. A Page token from a long-lived user token has no
   expiry date, but it can be revoked if the password or permissions change.
-- Data: Page videos and Reels with insights. Many impressions metrics were removed in Graph API v25;
-  use replacements such as `post_total_media_view_unique` and `page_total_media_view_unique`, with
-  metric probing.
+- Data: Page videos from `/{page-id}/videos` (`/{page-id}/video_reels` is write-only), ≤ 90 seconds =
+  Reel (`short`). Insights from `/{video-id}/video_insights`: Reels `blue_reels_play_count`,
+  `post_video_avg_time_watched`, `post_video_view_time`; videos `total_video_views`,
+  `total_video_avg_time_watched`, `total_video_view_total_time`. Page per day: `page_media_view`
+  (fallback `page_total_media_view_unique`) and `page_daily_follows_unique`. All with metric probing;
+  `page_impressions_unique` and `post_impressions*` are deprecated above v25. Page Insights need a
+  Page with 100+ likes.
+- The Page token is only stored after Rama picks the Page; the API never returns it.
 
 ### 19.4 TikTok
 
 Three paths, done in order:
 
 1. CSV import (always works): Rama downloads data from TikTok Studio, the app maps the columns (flexible
-   mapping + preview, because the format can change), then stores snapshots. Check the column format
-   against Rama's real file.
+   mapping + preview, because the format can change), then stores snapshots. Columns are guessed by
+   name (video link or id, title, post time, views, likes, comments, shares, saves, date); numbers such
+   as `1,234` and `1.2K` are read. Only CSV: Excel files are saved as CSV first. Check the column
+   format against Rama's real file.
 2. Display API through the sandbox: a TikTok for Developers sandbox can hold up to 10 of your own
    accounts without app review. Scopes: `user.info.basic`, `user.info.stats`, `video.list`. Login Kit
    for Desktop: redirect only to `localhost` or `127.0.0.1`, wildcard port supported, PKCE required (S256).
-   Follow the code challenge example in the TikTok docs exactly and test in the sandbox. Access tokens
-   last 24 hours, refresh tokens 365 days, and the new refresh token may differ (always store the
-   latest). Data: followers and per-video `view_count`, `like_count`, `comment_count`, `share_count`.
+   The desktop code challenge is the HEX SHA-256 of the verifier (not base64url), with
+   `code_challenge_method=S256`, as the TikTok desktop docs show; test in the sandbox. Access tokens
+   last 2 hours (refreshed before each use when under 5 minutes are left), refresh tokens 180 days,
+   and every refresh returns a new refresh token that replaces the old one (always store the latest;
+   `refresh_tokens` refreshes daily so it never runs out). Data: followers and per-video `view_count`,
+   `like_count`, `comment_count`, `share_count`. TikTok has no daily account views: the collector
+   stores the growth since the previous snapshot as today's views.
 3. TikTok API for Business (optional): reach, watch time, completion rate, traffic sources. Needs an
    approved developer app.
 
