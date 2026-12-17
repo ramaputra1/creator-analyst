@@ -56,7 +56,7 @@ def generate(conn: sqlite3.Connection, summary: dict, config: dict, client=None)
     posts = [dict(r) for r in conn.execute(
         "SELECT platform, post_id, title, substr(description, 1, 600) AS description, tags FROM posts "
         "WHERE platform='youtube' ORDER BY published_at DESC LIMIT 40")]
-    task = TASK.format(language=config.get("report_language", "English"))
+    task = TASK.format(language=config.get("general.language", "English"))
     system = report.role_prompt(config) + "\n\n" + task
     user = report.data_block(summary) + "\n\n" + EXTRA.format(posts=json.dumps(posts, ensure_ascii=False))
     data, cost = ai.call_json(system, [{"role": "user", "content": user}], SCHEMA, client=client)

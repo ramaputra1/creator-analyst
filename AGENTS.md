@@ -43,9 +43,11 @@ python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\
 pip install -r requirements.txt -r requirements-dev.txt
 ruff check .
 python -m pytest -q
-python -m analyst.cli sample                             # sample data in data/sample.db
-ANALYST_DEV=1 python -m analyst.cli --db data/sample.db serve --host 127.0.0.1   # http://127.0.0.1:8000
-# Windows PowerShell: $env:ANALYST_DEV="1"; python -m analyst.cli --db data/sample.db serve --host 127.0.0.1
+python -m analyst sample                                 # sample data in data/sample.db
+ANALYST_DEV=1 python -m analyst --db data/sample.db serve                 # http://127.0.0.1:8000, no launch link
+python -m analyst --db data/sample.db serve --port 0 --stdin-watch        # as the Tauri shell runs it
+# Windows PowerShell: $env:ANALYST_DEV="1"; python -m analyst --db data/sample.db serve
+python -m analyst secret-set anthropic_api_key           # secrets go to the keychain, never to files
 
 # UI
 cd web && npm ci && npm run dev                          # http://localhost:5173, /api forwarded to :8000
@@ -98,7 +100,13 @@ python packaging/build_sidecar.py && cd desktop && npm run tauri build
 
 | Path | Contents |
 | --- | --- |
-| `analyst/db.py` | SQLite schema, `connect()`, `upsert()`, `upsert_post()` |
+| `analyst/paths.py` | Data, log, backup, static folders (`ANALYST_DATA_DIR`) |
+| `analyst/db.py` | SQLite schema, versioned migrations (`PRAGMA user_version`), `connect()`, `upsert()`, `upsert_post()` |
+| `analyst/settings.py` | Non-secret settings in the `settings` table, one-time `config.yaml` import |
+| `analyst/secrets.py` | Keychain access: `keyring`, `memory`, `env` backends |
+| `analyst/logs.py` | Logging to stderr + `logs/backend.log`, token masking |
+| `analyst/control.py` | `ANALYST_READY`/`ANALYST_CMD` lines, stdin commands, parent watchdog |
+| `analyst/security.py` | `/auth/launch`, session cookie, Host and Origin checks, dev mode |
 | `analyst/collectors/youtube.py` | YouTube collector + `apply_change()` (moves to `actions/` in M6) |
 | `analyst/metrics.py` | Every number for reports and the UI |
 | `analyst/ai.py` | Claude calls (moves to `analyst/ai/` in M4) |
@@ -106,7 +114,7 @@ python packaging/build_sidecar.py && cd desktop && npm run tauri build
 | `analyst/alerts.py` | Alert rules without AI |
 | `analyst/jobs.py` | Scheduled jobs and the no-double-run lock |
 | `analyst/notify.py`, `telegram_bot.py` | Telegram |
-| `analyst/web.py` | FastAPI + scheduler + SPA (split into `analyst/api/` in M1) |
-| `analyst/cli.py` | Commands `serve`, `collect`, `report`, `sample`, and more |
+| `analyst/api/` | `create_app()` + scheduler + SPA (`app.py`), `deps.py`, one router per area |
+| `analyst/cli.py`, `__main__.py` | `python -m analyst serve`, `collect`, `report`, `sample`, `secret-set`, and more |
 | `web/src/` | React UI: `App.tsx`, `api.ts`, `pages/*`, `components/*` |
-| `tests/` | 19 pytest tests |
+| `tests/` | pytest; `conftest.py` forces the `memory` secrets backend and a temp data folder |

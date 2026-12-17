@@ -50,10 +50,10 @@ audience_remaining_pct = share of viewers still watching at that point of the du
 def role_prompt(config: dict) -> str:
     accounts = "\n".join(
         f"- {a.get('platform')}: {a.get('name', '')}. Goal: {a.get('goal', '-')}. Niche: {a.get('niche', '-')}."
-        for a in config.get("accounts", [])
-    ) or "- (not set in config.yaml yet)"
-    return ROLE.format(owner=config.get("owner", "the account owner"), accounts=accounts,
-                       language=config.get("report_language", "English"))
+        for a in config.get("profile.accounts", [])
+    ) or "- (not set in Settings yet)"
+    return ROLE.format(owner=config.get("general.owner", "the account owner"), accounts=accounts,
+                       language=config.get("general.language", "English"))
 
 
 def data_block(summary: dict) -> str:
@@ -68,8 +68,7 @@ def build_prompt(summary: dict, config: dict) -> tuple[str, str]:
 
 def write_report(summary: dict, config: dict, client: anthropic.Anthropic | None = None) -> tuple[str, float]:
     system, user = build_prompt(summary, config)
-    settings = config.get("report", {})
-    res = ai.call(system, [{"role": "user", "content": user}], effort=settings.get("effort", "high"), client=client)
+    res = ai.call(system, [{"role": "user", "content": user}], effort=config.get("ai.effort", "high"), client=client)
     text = res.text + ("\n\n(Report cut off by the length limit.)" if res.truncated else "")
     return text, res.cost_usd
 

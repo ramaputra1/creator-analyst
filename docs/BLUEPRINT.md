@@ -327,7 +327,8 @@ CREATE INDEX IF NOT EXISTS idx_daily_date ON account_daily(date);
 ### 5.4 Settings (`settings` table)
 
 Non-secret settings are stored as JSON per key. `settings.py` holds `DEFAULTS` and validation
-(pydantic). On first start, if `config.yaml` exists, its contents are imported once.
+(pydantic). On first start, if `config.yaml` exists, its contents are imported once (only while the
+`settings` table is empty; invalid values are skipped with a warning).
 
 | Key | Default | Contents |
 | --- | --- | --- |
@@ -376,7 +377,9 @@ Notes:
 - macOS may show a Keychain access dialog after the app is updated, because the app is not
   officially signed. Rama just picks Always Allow.
 - `memory` backend for tests and CI (`ANALYST_SECRETS=memory`). `env` backend for dev
-  (`ANALYST_SECRET_<NAME>`). Never silently fall back to a text file.
+  (`ANALYST_SECRET_<NAME>`, read-only). Never silently fall back to a text file.
+- Until the Settings page (M3), secrets are set from the terminal: `python -m analyst secret-set <name>`
+  (typed, not echoed) and `python -m analyst secret-status`.
 
 ## 6. Python engine modules
 
@@ -387,6 +390,7 @@ Notes:
 | `secrets.py` | Keychain | `get_secret(name)`, `set_secret(name, value)`, `delete_secret(name)`, `status()` |
 | `security.py` | Local access | `/auth/launch` handler, Host/Origin/cookie middleware |
 | `control.py` | Protocol with the shell | `announce_ready(port)`, `send_cmd(dict)`, `watch_stdin(handlers)`, `watch_parent(pid)` |
+| `logs.py` | Logging | `setup()`: stderr + `logs/backend.log` (5 × 2 MB), `mask(text)` for tokens |
 | `collectors/*` | Read APIs, write snapshots | `Collector.collect(conn, today) -> CollectResult` |
 | `actions/*` | Write to platforms | `Executor.apply(proposal)`, `Executor.revert(action_row)` |
 | `oauth/*` | Account login | `start(write: bool) -> auth_url`, `handle_callback(state, code)` |
@@ -488,7 +492,13 @@ Every endpoint under `/api` uses JSON and needs the session cookie, except those
 | `POST /api/system/open-folder` `{which: data, logs}` | Open a folder in Finder/Explorer | New |
 | `POST /api/system/backup`, `GET /api/system/export` | Backup and CSV zip export | New |
 
-The old login mode with `APP_PASSWORD` is only for server mode and may be removed.
+The old password login (`APP_PASSWORD`, `/api/login`) was removed in M1. The only way to get the session
+cookie is `/auth/launch`. When `serve` is started by hand (no `ANALYST_LAUNCH_TOKEN`), it creates a
+launch token and writes the launch link to stderr only, never to the log file.
+
+Dev mode (`ANALYST_DEV=1`): no session cookie needed, and any loopback port is accepted in `Host` and
+`Origin` (for the Vite dev server on port 5173). Hosts other than `127.0.0.1` and `localhost` are still
+rejected.
 
 ## 8. AI layer
 
@@ -866,7 +876,7 @@ stays. Auto-update with `tauri-plugin-updater` can be added in M8.
 
 | Risk | Safeguard |
 | --- | --- |
-| Another website in Rama's browser calls the local API (CSRF, DNS rebinding) | Bind only to `127.0.0.1` on a random port; the `Host` header must be `127.0.0.1:<port>` or `localhost:<port>`; `Origin` must match for non-GET requests; `HttpOnly`, `SameSite=Strict` cookie; the launch token is compared with `secrets.compare_digest` |
+| Another website in Rama's browser calls the local API (CSRF, DNS rebinding) | Bind only to `127.0.0.1` on a random port; the `Host` header must be `127.0.0.1:<port>` or `localhost:<port>`; `Origin` must be present and match for requests other than GET/HEAD/OPTIONS; `HttpOnly`, `SameSite=Strict` cookie; the launch token is compared with `secrets.compare_digest` |
 | Tokens read from a file | Every secret is in the OS keychain; no `.env` with tokens in desktop mode |
 | Tokens leak into logs | A log filter masks token patterns (`sk-ant-`, `sk-`, `AIza`, `ya29.`, `1//`, `IGAA`, `EAA`, Telegram bot tokens) |
 | Secrets or personal data pushed to the public repo | `.gitignore` covers data, DBs, `.env`, and OAuth client files; test fixtures use anonymized IDs; check `git diff` before every commit |

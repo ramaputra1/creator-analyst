@@ -9,7 +9,7 @@ from statistics import median
 
 def check(conn: sqlite3.Connection, config: dict, today: dt.date | None = None) -> list[str]:
     today = today or dt.date.today()
-    rules = config.get("alert_thresholds", {})
+    rules = config.get("alerts", {})
     spike = rules.get("spike_x_median", 3.0)
     drop = rules.get("drop_x_median", 0.3)
     min_views = rules.get("min_daily_views", 50)

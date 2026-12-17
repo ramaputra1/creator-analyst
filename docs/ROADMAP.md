@@ -59,21 +59,21 @@ Done when: `tests.yml` is green on GitHub and the sample data dashboard shows.
 
 ## M1. Desktop-ready engine
 
-- [ ] M1.1 `analyst/paths.py` + `analyst/__main__.py`. Every path (DB, logs, static) goes through `paths.py`.
+- [x] M1.1 `analyst/paths.py` + `analyst/__main__.py`. Every path (DB, logs, static) goes through `paths.py`.
   `ANALYST_DATA_DIR` sets the data folder.
-- [ ] M1.2 Versioned migrations with `PRAGMA user_version` + new tables (BLUEPRINT 5.1 to 5.3).
+- [x] M1.2 Versioned migrations with `PRAGMA user_version` + new tables (BLUEPRINT 5.1 to 5.3).
   Test migrating from the old sample DB.
-- [ ] M1.3 `analyst/settings.py` + a one-time import from `config.yaml`. Replace uses of `load_config()`
+- [x] M1.3 `analyst/settings.py` + a one-time import from `config.yaml`. Replace uses of `load_config()`
   with settings.
-- [ ] M1.4 `analyst/secrets.py` (keyring + memory + env) and replace every `os.environ` used for tokens.
-- [ ] M1.5 Logging to `logs/backend.log` and stderr with the token-masking filter. stdout stays
+- [x] M1.4 `analyst/secrets.py` (keyring + memory + env) and replace every `os.environ` used for tokens.
+- [x] M1.5 Logging to `logs/backend.log` and stderr with the token-masking filter. stdout stays
   clean.
-- [ ] M1.6 `serve --port 0`: bind the socket yourself, print `ANALYST_READY {...}`, run uvicorn
+- [x] M1.6 `serve --port 0`: bind the socket yourself, print `ANALYST_READY {...}`, run uvicorn
   on that socket.
-- [ ] M1.7 `analyst/control.py`: `--stdin-watch` (shutdown, run, pause, resume, EOF) and the
+- [x] M1.7 `analyst/control.py`: `--stdin-watch` (shutdown, run, pause, resume, EOF) and the
   `ANALYST_PARENT_PID` watchdog.
-- [ ] M1.8 `analyst/security.py`: `/auth/launch`, session cookie, Host and Origin checks, dev mode.
-- [ ] M1.9 Split `analyst/web.py` into `analyst/api/*` without changing behavior.
+- [x] M1.8 `analyst/security.py`: `/auth/launch`, session cookie, Host and Origin checks, dev mode.
+- [x] M1.9 Split `analyst/web.py` into `analyst/api/*` without changing behavior.
 
 Done when: `python -m analyst serve --port 0 --stdin-watch` prints READY, the UI opens through
 `/auth/launch?token=...`, requests without a cookie get 401, a foreign Host gets 403, `shutdown` on

@@ -5,8 +5,8 @@ from analyst import alerts, db, metrics, notify, report, sample
 from analyst.collectors.youtube import parse_iso_duration
 
 TODAY = dt.date(2026, 12, 15)
-CONFIG = {"targets": {"youtube_watch_hours_12_months": 4000, "youtube_subscribers": 1000},
-          "alert_thresholds": {"min_daily_views": 50}}
+CONFIG = {"targets": {"yt_watch_hours_12m": 4000, "yt_subscribers": 1000},
+          "alerts": {"min_daily_views": 50}}
 
 
 def make_db(tmp_path):
@@ -95,7 +95,7 @@ def test_report_uses_text_blocks(tmp_path):
         return FakeStream()
 
     client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(stream=stream)))
-    text, cost = report.write_report(summary, {"report": {}}, client=client)
+    text, cost = report.write_report(summary, {}, client=client)
     assert text == "## Summary\nOK"
     assert cost > 0
     assert calls["model"] == "claude-opus-5-5"

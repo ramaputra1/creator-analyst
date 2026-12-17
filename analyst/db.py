@@ -5,9 +5,11 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-DEFAULT_DB = Path(__file__).resolve().parent.parent / "data" / "analyst.db"
+from analyst import paths
 
-SCHEMA = """
+# Migration 1 = the schema before versioning. Tables use IF NOT EXISTS so an old DB (user_version 0)
+# that already has them is brought up to date instead of failing.
+_SCHEMA_1 = """
 CREATE TABLE IF NOT EXISTS posts (
     platform      TEXT NOT NULL,
     post_id       TEXT NOT NULL,
@@ -138,25 +140,177 @@ CREATE TABLE IF NOT EXISTS job_runs (
 );
 """
 
-# Columns added after the first version.
-MIGRATIONS = [
-    ("posts", "description", "TEXT"),
-    ("posts", "tags", "TEXT"),
+# Migration 2: BLUEPRINT sections 5.2 and 5.3.
+_COLUMNS_2 = [
+    ("posts", "thumbnail_url", "TEXT"),
+    ("posts", "deleted", "INTEGER DEFAULT 0"),
+    ("post_snapshots", "reach", "INTEGER"),
+    ("post_snapshots", "impressions", "INTEGER"),
+    ("post_snapshots", "ctr", "REAL"),
+    ("post_snapshots", "completion_rate", "REAL"),
+    ("post_snapshots", "skip_rate", "REAL"),
+    ("post_snapshots", "reposts", "INTEGER"),
+    ("account_daily", "reach", "INTEGER"),
+    ("account_daily", "profile_views", "INTEGER"),
+    ("proposals", "asset_path", "TEXT"),
+    ("proposals", "approved_via", "TEXT"),        # web | telegram
+    ("proposals", "executed_at", "TEXT"),
+    ("proposals", "reverted_at", "TEXT"),
+    ("proposals", "metric_focus", "TEXT"),
+    ("proposals", "expected_effect", "TEXT"),
+    ("campaigns", "status", "TEXT DEFAULT 'active'"),
+    ("campaigns", "started_on", "TEXT"),
+    ("reports", "provider", "TEXT"),
+    ("reports", "model", "TEXT"),
 ]
 
+_SCHEMA_2 = """
+CREATE TABLE settings (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,          -- JSON
+    updated_at TEXT NOT NULL
+);
 
-def connect(path: Path | str = DEFAULT_DB) -> sqlite3.Connection:
-    path = Path(path)
+CREATE TABLE accounts (
+    platform         TEXT PRIMARY KEY, -- youtube | instagram | facebook | tiktok | telegram
+    account_id       TEXT,
+    display_name     TEXT,
+    status           TEXT NOT NULL DEFAULT 'not_connected',  -- not_connected | connected | needs_login | error
+    can_write        INTEGER NOT NULL DEFAULT 0,
+    token_expires_at TEXT,
+    last_ok_at       TEXT,
+    last_error       TEXT,
+    updated_at       TEXT
+);
+
+CREATE TABLE ai_usage (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at    TEXT NOT NULL,
+    provider      TEXT NOT NULL,
+    model         TEXT NOT NULL,
+    purpose       TEXT NOT NULL,       -- report | proposals | chat | comment | test
+    input_tokens  INTEGER,
+    output_tokens INTEGER,
+    cached_tokens INTEGER,
+    cost_usd      REAL
+);
+
+CREATE TABLE action_log (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at   TEXT NOT NULL,
+    proposal_id  INTEGER REFERENCES proposals(id),
+    platform     TEXT NOT NULL,
+    post_id      TEXT,
+    action       TEXT NOT NULL,        -- set_title | set_description | set_tags | set_thumbnail
+                                       -- | reply_comment | add_to_playlist | revert
+    before_value TEXT,
+    after_value  TEXT,
+    approved_via TEXT,                 -- web | telegram
+    ok           INTEGER NOT NULL,
+    error        TEXT
+);
+
+CREATE TABLE proposal_outcomes (
+    proposal_id  INTEGER PRIMARY KEY REFERENCES proposals(id),
+    applied_at   TEXT NOT NULL,
+    baseline     TEXT NOT NULL,        -- JSON, see BLUEPRINT section 9.4
+    check_7      TEXT,                 -- JSON
+    check_14     TEXT,                 -- JSON
+    verdict      TEXT,                 -- helped | neutral | hurt | insufficient_data
+    verdict_note TEXT,
+    updated_at   TEXT
+);
+
+CREATE TABLE comments (
+    platform     TEXT NOT NULL,
+    comment_id   TEXT NOT NULL,
+    post_id      TEXT NOT NULL,
+    author       TEXT,
+    text         TEXT,
+    published_at TEXT,
+    like_count   INTEGER,
+    reply_status TEXT DEFAULT 'new',   -- new | draft | replied | ignored
+    PRIMARY KEY (platform, comment_id)
+);
+
+CREATE TABLE imports (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    platform   TEXT NOT NULL,
+    filename   TEXT NOT NULL,
+    rows       INTEGER,
+    status     TEXT NOT NULL,          -- preview | saved | cancelled
+    mapping    TEXT                    -- JSON: CSV column to field
+);
+
+CREATE INDEX IF NOT EXISTS idx_snap_post ON post_snapshots(platform, post_id, date);
+CREATE INDEX IF NOT EXISTS idx_daily_date ON account_daily(date);
+"""
+
+
+def _statements(script: str) -> list[str]:
+    """Split a DDL script into statements. The scripts above contain no ';' inside strings or comments."""
+    lines = [line.split("--", 1)[0] for line in script.splitlines()]
+    return [s.strip() for s in "\n".join(lines).split(";") if s.strip()]
+
+
+def _columns(conn: sqlite3.Connection, table: str) -> set[str]:
+    return {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+
+
+def _add_columns(conn: sqlite3.Connection, columns: list[tuple[str, str, str]]) -> None:
+    for table, col, typ in columns:
+        if col not in _columns(conn, table):
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
+
+
+def _migration_1(conn: sqlite3.Connection) -> None:
+    for stmt in _statements(_SCHEMA_1):
+        conn.execute(stmt)
+    # Columns added by the old ad hoc migrations, before versioning existed.
+    _add_columns(conn, [("posts", "description", "TEXT"), ("posts", "tags", "TEXT")])
+
+
+def _migration_2(conn: sqlite3.Connection) -> None:
+    _add_columns(conn, _COLUMNS_2)
+    for stmt in _statements(_SCHEMA_2):
+        conn.execute(stmt)
+
+
+# Numbered migrations: MIGRATIONS[0] is version 1. Never change or delete one after a release;
+# add a new one instead.
+MIGRATIONS = [_migration_1, _migration_2]
+
+
+def schema_version(conn: sqlite3.Connection) -> int:
+    return conn.execute("PRAGMA user_version").fetchone()[0]
+
+
+def migrate(conn: sqlite3.Connection) -> int:
+    """Run every migration numbered higher than user_version in one transaction. Returns the new version."""
+    if schema_version(conn) >= len(MIGRATIONS):
+        return schema_version(conn)
+    conn.execute("BEGIN IMMEDIATE")  # write lock, so two processes never migrate at the same time
+    try:
+        current = schema_version(conn)  # read again under the lock
+        for number, migration in enumerate(MIGRATIONS[current:], start=current + 1):
+            migration(conn)
+            conn.execute(f"PRAGMA user_version = {number}")
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    return schema_version(conn)
+
+
+def connect(path: Path | str | None = None) -> sqlite3.Connection:
+    path = Path(path) if path else paths.db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     # check_same_thread=False: FastAPI opens and uses a connection on different threads (one connection per request).
     conn = sqlite3.connect(path, timeout=30, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")  # web, bot, and scheduler read at the same time
-    conn.executescript(SCHEMA)
-    for table, col, typ in MIGRATIONS:
-        cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
-        if col not in cols:
-            conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
+    migrate(conn)
     return conn
 
 
