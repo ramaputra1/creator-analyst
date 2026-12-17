@@ -32,19 +32,19 @@ The day estimates below are rough estimates for part-time work with AI help.
 
 ## M0. Repo foundation
 
-- [ ] M0.1 Create the public GitHub repo `social-analyst`, extract the starter kit, make the first commit.
-- [ ] M0.2 Make sure `.gitignore` covers `data/`, `*.db`, `.env`, `client_secret*.json`,
+- [x] M0.1 Create the public GitHub repo `social-analyst`, extract the starter kit, make the first commit.
+- [x] M0.2 Make sure `.gitignore` covers `data/`, `*.db`, `.env`, `client_secret*.json`,
   `desktop/src-tauri/target/`, `desktop/src-tauri/binaries/`, `build/`, `dist/`. Run
   `git status` and make sure no secret files are listed.
-- [ ] M0.3 Create a Python 3.12 venv, `pip install -r requirements.txt pytest`, run `pytest -q`
+- [x] M0.3 Create a Python 3.12 venv, `pip install -r requirements.txt pytest`, run `pytest -q`
   (19 tests pass).
-- [ ] M0.4 `cd web && npm ci && npm run build` succeeds.
-- [ ] M0.5 `python -m analyst.cli sample` then
+- [x] M0.4 `cd web && npm ci && npm run build` succeeds.
+- [x] M0.5 `python -m analyst.cli sample` then
   `ANALYST_DEV=1 python -m analyst.cli --db data/sample.db serve --host 127.0.0.1` and open
   http://127.0.0.1:8000.
-- [ ] M0.6 Pin versions in `requirements.txt`, create `requirements-dev.txt` (pytest, ruff, pyinstaller),
+- [x] M0.6 Pin versions in `requirements.txt`, create `requirements-dev.txt` (pytest, ruff, pyinstaller),
   add a `ruff check` step to `tests.yml`.
-- [ ] M0.7 (Optional) Delete the Docker files if unused. Add a `LICENSE` file of your choice.
+- [x] M0.7 (Optional) Delete the Docker files if unused. Add a `LICENSE` file of your choice.
 
 Done when: `tests.yml` is green on GitHub and the sample data dashboard shows.
 
