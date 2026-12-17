@@ -74,7 +74,8 @@ app's permissions change. If that happens, repeat steps 3 and 4.
 ## TikTok
 
 Path 1, CSV import (no developer app): open TikTok Studio on the web, go to Analytics, download the data,
-then import it in the app (Whop page or Settings > Accounts > TikTok > Import CSV).
+then import it in the app (Settings > Accounts > TikTok CSV import). If the download is an Excel
+file, open it and save it as CSV first. Check that the guessed columns are right before saving.
 
 Path 2, Display API through the sandbox:
 
@@ -83,9 +84,12 @@ Path 2, Display API through the sandbox:
    the scopes `user.info.basic`, `user.info.stats`, `video.list`.
 3. Redirect URI: `http://127.0.0.1:*/oauth/tiktok/callback` (wildcard ports are supported for desktop).
 4. Create a sandbox and add your TikTok account as a target user (up to 10 of your own accounts).
-5. Copy the sandbox client key and client secret into Settings > Accounts > TikTok, then Connect TikTok.
+5. Copy the sandbox client key and client secret into Settings > Accounts > TikTok (Save each), then
+   press Connect TikTok.
 
-TikTok access tokens last 24 hours and are refreshed automatically every day. Refresh tokens last 365 days.
+TikTok access tokens last 2 hours and are refreshed automatically before each use. The refresh token
+lasts 180 days and is renewed every day by the app, so you only connect again if the app was closed
+for months or you removed its access in TikTok.
 
 ## Telegram
 

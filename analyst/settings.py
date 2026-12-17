@@ -78,6 +78,10 @@ TYPES: dict[str, Any] = {
     "alerts": AlertRules,
     "profile.accounts": list[AccountProfile],
     "telegram.chat_id": str | None,
+    "facebook.app_id": Annotated[str, Field(pattern=r"^\d{5,25}$")] | None,
+    "facebook.page_id": Annotated[str, Field(pattern=r"^\d{5,25}$")] | None,
+    "tiktok.client_key": Annotated[str, Field(min_length=4, max_length=64)] | None,
+    "cache.meta_metrics": dict[str, list[str]],
     "outcomes": OutcomeRules,
     "youtube.reporting_jobs": list[str],
 }
@@ -108,6 +112,10 @@ DEFAULTS: dict[str, Any] = {
         "niche": "Bible sleep stories, calm 1-3 hour narration, candlelit oil painting style",
     }],
     "telegram.chat_id": None,
+    "facebook.app_id": None,
+    "facebook.page_id": None,
+    "tiktok.client_key": None,
+    "cache.meta_metrics": {},
     "outcomes": {"min_views": 200, "threshold_pct": 10},
     "youtube.reporting_jobs": [],
 }

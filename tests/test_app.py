@@ -153,7 +153,7 @@ def test_dev_mode_skips_cookie_but_not_host(tmp_path, monkeypatch):
 
 def test_api_endpoints(client):
     launch(client)
-    assert len(client.get("/api/posts").json()) == 44
+    assert len(client.get("/api/posts").json()) == 54  # 40 YouTube + 4 TikTok + 6 Instagram + 4 Facebook
     assert client.get("/api/daily?days=30").json()
     assert client.get("/api/reports").json()[0]["markdown"].startswith("## Summary")
     props = client.get("/api/proposals").json()
