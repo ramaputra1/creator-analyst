@@ -18,11 +18,11 @@ def recorder():
 
 def test_ready_and_cmd_lines():
     out = io.StringIO()
-    control.announce_ready(51234, out)
+    control.announce_ready(51234, paused=True, out=out)
     control.send_cmd({"cmd": "notify", "title": "Spike", "body": "3x views"}, out)
     ready, cmd = out.getvalue().splitlines()
     assert ready.startswith("ANALYST_READY ")
-    assert json.loads(ready.split(" ", 1)[1]) == {"port": 51234, "version": __version__}
+    assert json.loads(ready.split(" ", 1)[1]) == {"port": 51234, "version": __version__, "paused": True}
     assert json.loads(cmd.removeprefix("ANALYST_CMD ")) == {"cmd": "notify", "title": "Spike", "body": "3x views"}
 
 

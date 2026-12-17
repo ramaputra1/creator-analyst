@@ -37,6 +37,21 @@ port 8000).
 
 Tests: `python -m pytest -q` and `ruff check .`
 
+## Desktop app (macOS)
+
+Needs Rust (https://rustup.rs) and Xcode Command Line Tools. Then:
+
+```bash
+cd desktop && npm ci && cd ..
+python packaging/build_sidecar.py        # web build + PyInstaller engine -> desktop/src-tauri/binaries/
+python packaging/smoke_test.py           # the built engine starts, answers, and shuts down
+cd desktop && npm run tauri build        # .app and .dmg in desktop/src-tauri/target/release/bundle/
+```
+
+The app is ad-hoc signed, not notarized: the first time, open it with right-click > Open (or allow it
+in System Settings > Privacy & Security). For development, `ANALYST_BACKEND_CMD="python -m analyst"
+npm run tauri dev` runs the engine from source (see AGENTS.md).
+
 ## Keys and accounts (until the Settings page in M3)
 
 Secrets live in the system keychain (macOS Keychain, Windows Credential Manager), never in files:

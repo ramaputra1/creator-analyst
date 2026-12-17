@@ -27,8 +27,9 @@ def _emit(line: str, out: IO[str] | None = None) -> None:
     out.flush()
 
 
-def announce_ready(port: int, out: IO[str] | None = None) -> None:
-    _emit("ANALYST_READY " + json.dumps({"port": port, "version": __version__}), out)
+def announce_ready(port: int, paused: bool = False, out: IO[str] | None = None) -> None:
+    """paused: whether the schedule is paused, so the tray can show the right checkbox state."""
+    _emit("ANALYST_READY " + json.dumps({"port": port, "version": __version__, "paused": paused}), out)
 
 
 def send_cmd(cmd: dict, out: IO[str] | None = None) -> None:
