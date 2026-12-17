@@ -77,7 +77,7 @@ def write_report(summary: dict, config: dict, client: anthropic.Anthropic | None
 def save(conn: sqlite3.Connection, text: str, cost: float, summary: dict) -> int:
     cur = conn.execute(
         "INSERT INTO reports (created_at, period_end, markdown, cost_usd) VALUES (?, ?, ?, ?)",
-        (dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+        (dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
          next((a.get("data_until") for a in summary.get("accounts", []) if a.get("data_until")), None), text, cost),
     )
     conn.commit()

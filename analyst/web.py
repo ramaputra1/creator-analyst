@@ -10,7 +10,9 @@ import contextlib
 import datetime as dt
 import hmac
 import os
+import sqlite3
 from pathlib import Path
+from typing import Annotated
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -109,14 +111,17 @@ def conn():
         c.close()
 
 
+Conn = Annotated[sqlite3.Connection, Depends(conn)]
+
+
 # ---- data ------------------------------------------------------------------
 @app.get("/api/summary", dependencies=auth)
-def summary(c=Depends(conn)):
+def summary(c: Conn):
     return metrics.build_summary(c, jobs.load_config())
 
 
 @app.get("/api/daily", dependencies=auth)
-def daily(days: int = 120, c=Depends(conn)):
+def daily(c: Conn, days: int = 120):
     since = (dt.date.today() - dt.timedelta(days=days)).isoformat()
     rows = c.execute(
         "SELECT platform, date, views, watch_minutes, subs_gained, subs_lost FROM account_daily "
@@ -125,7 +130,7 @@ def daily(days: int = 120, c=Depends(conn)):
 
 
 @app.get("/api/posts", dependencies=auth)
-def posts(c=Depends(conn)):
+def posts(c: Conn):
     out = []
     for a in c.execute("SELECT DISTINCT platform, account FROM posts").fetchall():
         for p in metrics.post_table(c, a["platform"], a["account"], dt.date.today()):
@@ -134,13 +139,13 @@ def posts(c=Depends(conn)):
 
 
 @app.get("/api/reports", dependencies=auth)
-def reports(c=Depends(conn)):
+def reports(c: Conn):
     return [dict(r) for r in c.execute(
         "SELECT id, created_at, period_end, cost_usd, markdown FROM reports ORDER BY id DESC LIMIT 52")]
 
 
 @app.get("/api/proposals", dependencies=auth)
-def list_proposals(c=Depends(conn)):
+def list_proposals(c: Conn):
     ids = [r["id"] for r in c.execute("SELECT id FROM proposals ORDER BY id DESC LIMIT 100")]
     return [proposals.get(c, i) | {"executable": proposals.applicable(proposals.get(c, i))} for i in ids]
 
@@ -150,7 +155,7 @@ class Decision(BaseModel):
 
 
 @app.post("/api/proposals/{pid}", dependencies=auth)
-def decide(pid: int, body: Decision, c=Depends(conn)):
+def decide(pid: int, body: Decision, c: Conn):
     try:
         return proposals.decide(c, pid, body.approve)
     except KeyError:
@@ -158,7 +163,7 @@ def decide(pid: int, body: Decision, c=Depends(conn)):
 
 
 @app.get("/api/chat", dependencies=auth)
-def chat_history(c=Depends(conn)):
+def chat_history(c: Conn):
     return chat.history(c, 100)
 
 
@@ -167,14 +172,14 @@ class Question(BaseModel):
 
 
 @app.post("/api/chat", dependencies=auth)
-def ask(body: Question, c=Depends(conn)):
+def ask(body: Question, c: Conn):
     if not ai.available():
         raise HTTPException(503, "ANTHROPIC_API_KEY is not set on the server.")
     return {"answer": chat.answer(c, jobs.load_config(), body.message, "web")}
 
 
 @app.get("/api/campaigns", dependencies=auth)
-def campaigns(c=Depends(conn)):
+def campaigns(c: Conn):
     return [dict(r) for r in c.execute("SELECT * FROM campaigns ORDER BY campaign_id")]
 
 
@@ -189,14 +194,14 @@ class Campaign(BaseModel):
 
 
 @app.post("/api/campaigns", dependencies=auth)
-def save_campaign(body: Campaign, c=Depends(conn)):
+def save_campaign(body: Campaign, c: Conn):
     db.upsert(c, "campaigns", body.model_dump())
     c.commit()
     return {"ok": True}
 
 
 @app.delete("/api/campaigns/{cid}", dependencies=auth)
-def delete_campaign(cid: str, c=Depends(conn)):
+def delete_campaign(cid: str, c: Conn):
     c.execute("UPDATE posts SET campaign_id=NULL WHERE campaign_id=?", (cid,))
     c.execute("DELETE FROM campaigns WHERE campaign_id=?", (cid,))
     c.commit()
@@ -210,7 +215,7 @@ class Link(BaseModel):
 
 
 @app.post("/api/campaigns/link", dependencies=auth)
-def link_clip(body: Link, c=Depends(conn)):
+def link_clip(body: Link, c: Conn):
     cur = c.execute("UPDATE posts SET campaign_id=? WHERE platform=? AND post_id=?",
                     (body.campaign_id, body.platform, body.post_id))
     c.commit()
@@ -220,12 +225,12 @@ def link_clip(body: Link, c=Depends(conn)):
 
 
 @app.get("/api/alerts", dependencies=auth)
-def alert_log(c=Depends(conn)):
+def alert_log(c: Conn):
     return [dict(r) for r in c.execute("SELECT * FROM alert_log ORDER BY id DESC LIMIT 50")]
 
 
 @app.get("/api/status", dependencies=auth)
-def status(c=Depends(conn)):
+def status(c: Conn):
     runs = [dict(r) for r in c.execute("SELECT * FROM job_runs ORDER BY id DESC LIMIT 20")]
     nxt = {j.id: j.next_run_time.isoformat() for j in scheduler.get_jobs()} if scheduler.running else {}
     return {

@@ -41,7 +41,7 @@ def main(argv: list[str] | None = None) -> None:
 
     p = sub.add_parser("serve")
     p.add_argument("--host", default="0.0.0.0")
-    p.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8000)))
+    p.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8000")))
     p = sub.add_parser("youtube-login")
     p.add_argument("client_secret_file")
     p.add_argument("--write", action="store_true", help="add permission to change title/description/tags")

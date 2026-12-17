@@ -23,6 +23,10 @@ HELP = """Commands:
 Or just type a question, for example: "why did views drop this week?" """
 
 
+def _pct(change: dict, key: str) -> str:
+    return "" if change.get(key) is None else f" ({change[key]:+.0f}%)"
+
+
 def quick_summary(conn, config) -> str:
     s = metrics.build_summary(conn, config)
     if not s["accounts"]:
@@ -34,10 +38,9 @@ def quick_summary(conn, config) -> str:
             lines.append(f"{a['platform']}: {a.get('post_count', 0)} posts, no daily data yet.")
             continue
 
-        def pct(k):
-            return "" if ch.get(k) is None else f" ({ch[k]:+.0f}%)"
         lines.append(f"{a['platform'].upper()} (7 days to {a['data_until']})\n"
-                     f"Views {w['views']:,}{pct('views')}, watch hours {w['watch_hours']:,}{pct('watch_hours')}, "
+                     f"Views {w['views']:,}{_pct(ch, 'views')}, "
+                     f"watch hours {w['watch_hours']:,}{_pct(ch, 'watch_hours')}, "
                      f"subscribers {w['subs_net']:+}")
         prog = a.get("monetization_progress")
         if prog:
@@ -78,7 +81,7 @@ class Bot:
                             await self.handle(client, u)
                         except Exception as e:  # noqa: BLE001
                             print("telegram handler error:", e)
-                except (httpx.HTTPError, asyncio.TimeoutError) as e:
+                except (httpx.HTTPError, TimeoutError) as e:
                     print("telegram polling error:", e)
                     await asyncio.sleep(5)
 

@@ -1,7 +1,7 @@
 # Social Analyst Roadmap
 
 Nine stages. Each stage ends with a usable app, and from M3 on the app reads real channel data. Work
-through them in order. One task = one AI session = one commit. The spec is in
+through them in order. One stage = one branch = one pull request. The spec is in
 [BLUEPRINT.md](BLUEPRINT.md); ready-to-use prompts are in [PROMPTS.md](PROMPTS.md).
 
 The day estimates below are rough estimates for part-time work with AI help.
@@ -20,31 +20,40 @@ The day estimates below are rough estimates for part-time work with AI help.
 
 ## How to work with the AI in your IDE
 
-1. One task per session. Open a new session for each task below (for example M1.3).
-2. The first sentence always tells the AI to read `AGENTS.md`, the relevant BLUEPRINT section, and the
-   ROADMAP task being worked on. The template is in PROMPTS.md.
-3. Ask for a plan first (files to change, tests to add). Approve it, then let the AI write code.
-4. Run the tests yourself. Paste error messages to the AI as they are.
-5. Read the diff before committing: no tokens, no changes outside the task, no disabled tests.
-6. Make small commits with clear messages, then tick the task in this file.
-7. If the AI starts going in circles or loses context, close the session and open a new one with a
+Roles: the AI writes code, runs tests, manages branches, and opens pull requests. Rama reviews,
+commits, and pushes. The AI never commits or pushes.
+
+1. The AI reads `AGENTS.md`, the relevant BLUEPRINT section, and this file, then picks the next
+   unticked stage. The template is in PROMPTS.md.
+2. The AI creates the stage branch from an up-to-date `main` (for example `m1-engine`).
+3. The AI works through the stage's tasks in order without stopping for approval. It stops only for
+   a decision that is Rama's to make, such as a new dependency.
+4. After each task the AI runs `python -m pytest -q` and `ruff check .` (plus `npm run build` if the
+   UI changed). Both must be green before the next task.
+5. At the end of the stage (or at a checkpoint in a large stage) the AI hands over: what changed per
+   task, how to test it by hand, the files to read first, and suggested commit messages. It ticks the
+   finished tasks in this file.
+6. Rama reviews the diff (no tokens, no changes outside the stage, no disabled tests), tests by hand
+   if needed, then commits and pushes.
+7. The AI opens the pull request with `gh pr create`. Rama merges it after CI is green.
+8. If the AI starts going in circles or loses context, close the session and open a new one with a
    status summary.
 
 ## M0. Repo foundation
 
-- [ ] M0.1 Create the public GitHub repo `social-analyst`, extract the starter kit, make the first commit.
-- [ ] M0.2 Make sure `.gitignore` covers `data/`, `*.db`, `.env`, `client_secret*.json`,
+- [x] M0.1 Create the public GitHub repo `social-analyst`, extract the starter kit, make the first commit.
+- [x] M0.2 Make sure `.gitignore` covers `data/`, `*.db`, `.env`, `client_secret*.json`,
   `desktop/src-tauri/target/`, `desktop/src-tauri/binaries/`, `build/`, `dist/`. Run
   `git status` and make sure no secret files are listed.
-- [ ] M0.3 Create a Python 3.12 venv, `pip install -r requirements.txt pytest`, run `pytest -q`
+- [x] M0.3 Create a Python 3.12 venv, `pip install -r requirements.txt pytest`, run `pytest -q`
   (19 tests pass).
-- [ ] M0.4 `cd web && npm ci && npm run build` succeeds.
-- [ ] M0.5 `python -m analyst.cli sample` then
+- [x] M0.4 `cd web && npm ci && npm run build` succeeds.
+- [x] M0.5 `python -m analyst.cli sample` then
   `ANALYST_DEV=1 python -m analyst.cli --db data/sample.db serve --host 127.0.0.1` and open
   http://127.0.0.1:8000.
-- [ ] M0.6 Pin versions in `requirements.txt`, create `requirements-dev.txt` (pytest, ruff, pyinstaller),
+- [x] M0.6 Pin versions in `requirements.txt`, create `requirements-dev.txt` (pytest, ruff, pyinstaller),
   add a `ruff check` step to `tests.yml`.
-- [ ] M0.7 (Optional) Delete the Docker files if unused. Add a `LICENSE` file of your choice.
+- [x] M0.7 (Optional) Delete the Docker files if unused. Add a `LICENSE` file of your choice.
 
 Done when: `tests.yml` is green on GitHub and the sample data dashboard shows.
 

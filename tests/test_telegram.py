@@ -31,7 +31,7 @@ def msg(chat, text):
 def test_stranger_only_gets_chat_id():
     bot = Recorder("111")
     asyncio.run(bot.handle(None, msg(999, "/summary")))
-    method, payload = bot.sent[-1]
+    _method, payload = bot.sent[-1]
     assert payload["chat_id"] == "999" and "999" in payload["text"]
     assert "Views" not in payload["text"]
 
@@ -56,7 +56,7 @@ def test_callback_rejects_proposal(sample_db):
     cb = {"update_id": 2, "callback_query": {"id": "q", "data": f"no:{pid}",
                                              "message": {"chat": {"id": 111}, "message_id": 5}}}
     asyncio.run(bot.handle(None, cb))
-    edited = [p for m, p in bot.sent if m == "editMessageText"][0]
+    edited = next(p for m, p in bot.sent if m == "editMessageText")
     assert "rejected" in edited["text"]
 
 
