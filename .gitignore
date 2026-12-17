@@ -20,3 +20,4 @@ build/
 dist/
 reports/*.md
 web/*.tsbuildinfo
+.DS_Store
