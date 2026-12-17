@@ -76,7 +76,7 @@ def test_catch_up_runs_due_jobs(conn, monkeypatch):
     conn.commit()
     s = schedule.Schedule()
     s.tz = "UTC"
-    monkeypatch.setattr(schedule.ai, "available", lambda: True)
+    monkeypatch.setattr(schedule.registry, "available", lambda conn: True)
     assert s.catch_up(NOW) == ["report"] and ran == ["report"]
 
 

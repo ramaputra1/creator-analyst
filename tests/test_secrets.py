@@ -63,16 +63,21 @@ def test_keyring_backend_uses_service(monkeypatch):
 
 
 def test_consumers_read_from_secrets():
-    from analyst import ai, notify, telegram_bot
+    from analyst import notify, telegram_bot
+    from analyst.ai import registry
     from analyst.collectors import youtube
 
-    assert not ai.available() and not notify.configured() and telegram_bot.from_secrets() is None
+    assert not registry.configured("anthropic") and not notify.configured() and telegram_bot.from_secrets() is None
     assert not youtube.connected()
     secrets.set_secret("anthropic_api_key", "sk-ant-test-0123456789abcd")
     secrets.set_secret("telegram_bot_token", "123456:ABCDEFGHIJKLMNOPQRSTUVWXYZ")
     secrets.set_secret("google_oauth_client", '{"installed": {"client_id": "id", "client_secret": "cs"}}')
     secrets.set_secret("youtube_refresh_token", "1//abc")
-    assert ai.available() and telegram_bot.from_secrets() is not None
+    assert not registry.configured("openai") and not registry.configured("gemini")
+    secrets.set_secret("openai_api_key", "sk-test-openai-0123456789")
+    secrets.set_secret("gemini_api_key", "test-gemini-0123456789")
+    assert registry.configured("openai") and registry.configured("gemini")
+    assert registry.configured("anthropic") and telegram_bot.from_secrets() is not None
     assert youtube.connected()
     creds = youtube.stored_credentials()
     assert (creds.client_id, creds.client_secret, creds.refresh_token) == ("id", "cs", "1//abc")

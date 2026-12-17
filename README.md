@@ -28,8 +28,8 @@ cd web && npm install && npm run build && cd ..
 python -m analyst sample                          # fake data in data/sample.db
 python -m analyst --db data/sample.db serve       # prints an "Open Social Analyst: http://127.0.0.1:8000/auth/launch?token=..." link
 ```
-Open the printed link. The engine only listens on 127.0.0.1. Ask AI and the report button need a
-Claude API key (see below).
+Open the printed link. The engine only listens on 127.0.0.1. Ask AI and the report button need an
+AI provider: an API key for Claude, OpenAI, or Gemini, or a local Ollama (see below).
 
 To work on the UI: run `ANALYST_DEV=1 python -m analyst --db data/sample.db serve` (dev mode needs no
 launch link), then `cd web && npm run dev` and open http://localhost:5173 (`/api` is forwarded to
@@ -54,7 +54,7 @@ npm run tauri dev` runs the engine from source (see AGENTS.md).
 
 ## Keys and accounts
 
-On first start the app opens a Welcome wizard: Claude API key, YouTube, Telegram (optional), and a
+On first start the app opens a Welcome wizard: the AI (Claude, OpenAI, Gemini, or local Ollama) and its key, YouTube, Telegram (optional), and a
 first data collection. Everything can be changed later in **Settings**; how to get each key is in
 [docs/SETUP-API.md](docs/SETUP-API.md). Secrets live in the system keychain (macOS Keychain, Windows
 Credential Manager), never in files. Schedule, time zone, goals, and the channel profile are stored
@@ -98,7 +98,7 @@ analyst/
   metrics.py             every number is computed here
   report.py, chat.py     report and Q&A prompts
   proposals.py           AI proposals and their execution
-  ai.py                  Claude calls (claude-opus-5-5)
+  ai/                    AI layer: registry (budget, cost), pricing, Claude/OpenAI/Gemini/Ollama providers
   db.py                  SQLite schema + versioned migrations
   cli.py                 command line (serve, sample, youtube-login, secret-set, collect, report, ...)
 web/                     React UI (Vite + Tailwind + Recharts)

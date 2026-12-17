@@ -116,7 +116,7 @@ cd desktop/src-tauri && cargo clippy --all-targets -- -D warnings && cargo test
 | `analyst/security.py` | `/auth/launch`, session cookie, Host and Origin checks, dev mode |
 | `analyst/collectors/youtube.py` | YouTube collector + `apply_change()` (moves to `actions/` in M6) |
 | `analyst/metrics.py` | Every number for reports and the UI |
-| `analyst/ai.py` | Claude calls (moves to `analyst/ai/` in M4) |
+| `analyst/ai/` | `registry.py` (the only way to call an AI: budget, JSON check, `ai_usage`), `pricing.py`, `base.py`, one `*_provider.py` per provider |
 | `analyst/report.py`, `proposals.py`, `chat.py` | Report, proposal, and Q&A prompts |
 | `analyst/alerts.py` | Alert rules without AI |
 | `analyst/jobs.py` | Job functions (collect, alerts, report, backup) and the no-double-run lock |

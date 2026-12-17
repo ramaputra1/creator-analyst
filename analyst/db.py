@@ -277,9 +277,14 @@ def _migration_2(conn: sqlite3.Connection) -> None:
         conn.execute(stmt)
 
 
+def _migration_3(conn: sqlite3.Connection) -> None:
+    # M4: cost of each AI answer, shown on the Ask page.
+    _add_columns(conn, [("chat_messages", "cost_usd", "REAL")])
+
+
 # Numbered migrations: MIGRATIONS[0] is version 1. Never change or delete one after a release;
 # add a new one instead.
-MIGRATIONS = [_migration_1, _migration_2]
+MIGRATIONS = [_migration_1, _migration_2, _migration_3]
 
 
 def schema_version(conn: sqlite3.Connection) -> int:

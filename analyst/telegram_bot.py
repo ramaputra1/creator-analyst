@@ -250,7 +250,7 @@ class Bot:
 
     def _ask(self, text: str) -> str:
         try:
-            return self._with_conn(lambda conn, cfg: chat.answer(conn, cfg, text, "telegram"))
+            return self._with_conn(lambda conn, cfg: chat.answer(conn, cfg, text, "telegram")["content"])
         except Exception as e:  # noqa: BLE001
             return f"Could not answer: {e}"
 

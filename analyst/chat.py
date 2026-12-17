@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import sqlite3
 
-from analyst import ai, db, metrics, report
+from analyst import db, metrics, report
+from analyst.ai import registry
 
 TASK = """Task: answer Rama's question about how Rama's social media accounts are performing, based on the data below.
 - Answer briefly and directly (about 150 words at most unless asked for more), in {language}.
@@ -22,7 +23,8 @@ def history(conn: sqlite3.Connection, limit: int = 50) -> list[dict]:
     return [dict(r) for r in rows]
 
 
-def answer(conn: sqlite3.Connection, config: dict, question: str, source: str, client=None) -> str:
+def answer(conn: sqlite3.Connection, config: dict, question: str, source: str) -> dict:
+    """Save the question, ask the AI, save the answer. Returns the answer message row."""
     question = question.strip()[:4000]
     conn.execute("INSERT INTO chat_messages (created_at, source, role, content) VALUES (?, ?, 'user', ?)",
                  (db.now(), source, question))
@@ -36,12 +38,13 @@ def answer(conn: sqlite3.Connection, config: dict, question: str, source: str, c
         msgs.pop(0)
     msgs = _merge_same_role(msgs)
 
-    res = ai.call(system, msgs, effort="medium", max_tokens=8000, client=client)
+    res = registry.complete(conn, "chat", system, msgs)
     text = res.text or "Sorry, no answer yet."
-    conn.execute("INSERT INTO chat_messages (created_at, source, role, content) VALUES (?, ?, 'assistant', ?)",
-                 (db.now(), source, text))
+    cur = conn.execute(
+        "INSERT INTO chat_messages (created_at, source, role, content, cost_usd) VALUES (?, ?, 'assistant', ?, ?)",
+        (db.now(), source, text, res.cost_usd))
     conn.commit()
-    return text
+    return dict(conn.execute("SELECT * FROM chat_messages WHERE id=?", (cur.lastrowid,)).fetchone())
 
 
 def _merge_same_role(msgs: list[dict]) -> list[dict]:

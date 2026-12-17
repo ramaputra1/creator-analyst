@@ -115,13 +115,13 @@ inside the app only, presses Collect data, and sees real channel data. No `.env`
 
 ## M4. Swappable AI brain
 
-- [ ] M4.1 `analyst/ai/base.py` + `registry.py` + `pricing.py`; move `analyst/ai.py` to
+- [x] M4.1 `analyst/ai/base.py` + `registry.py` + `pricing.py`; move `analyst/ai.py` to
   `anthropic_provider.py` without changing behavior.
-- [ ] M4.2 Record `ai_usage` and enforce the monthly budget.
-- [ ] M4.3 `openai_provider.py`.
-- [ ] M4.4 `gemini_provider.py`.
-- [ ] M4.5 `ollama_provider.py`.
-- [ ] M4.6 AI settings: choose provider and model, Test, cost this month. Ask page: cost per answer.
+- [x] M4.2 Record `ai_usage` and enforce the monthly budget.
+- [x] M4.3 `openai_provider.py`.
+- [x] M4.4 `gemini_provider.py`.
+- [x] M4.5 `ollama_provider.py`.
+- [x] M4.6 AI settings: choose provider and model, Test, cost this month. Ask page: cost per answer.
 
 Done when: reports, proposals, and chat run with Claude and at least one other provider; cost is
 recorded per call; going over budget stops the AI with a clear message.

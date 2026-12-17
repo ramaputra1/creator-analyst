@@ -117,7 +117,7 @@ export type Proposal = {
   executable: boolean;
 };
 
-export type ChatMessage = { id: number; created_at: string; source: string; role: "user" | "assistant"; content: string };
+export type ChatMessage = { id: number; created_at: string; source: string; role: "user" | "assistant"; content: string; cost_usd?: number | null };
 
 export type Campaign = {
   campaign_id: string;
@@ -157,11 +157,26 @@ export type SettingsValues = {
   "ai.model_chat": string;
   "ai.effort": string;
   "ai.monthly_budget_usd": number;
+  "ai.ollama_url": string;
   targets: { yt_watch_hours_12m: number; yt_subscribers: number };
   alerts: { spike_x_median: number; drop_x_median: number; min_daily_views: number };
   outcomes: { min_views: number; threshold_pct: number };
   "profile.accounts": AccountProfile[];
   "telegram.chat_id": string | null;
+};
+
+export type AiProviderName = "anthropic" | "openai" | "gemini" | "ollama";
+export type AiProviders = {
+  active: AiProviderName;
+  providers: { name: AiProviderName; label: string; configured: boolean; secret: string | null; default_models: [string, string] }[];
+  price_known: Record<string, boolean>;
+};
+export type AiModel = { id: string; price: { input: number; output: number; cached?: number } | null };
+export type AiUsage = {
+  month: string;
+  total_usd: number;
+  budget_usd: number;
+  items: { provider: string; model: string; purpose: string; calls: number; input_tokens: number; output_tokens: number; cost_usd: number }[];
 };
 
 export type SecretStatus = Record<string, { set: boolean; hint: string | null }>;
@@ -196,6 +211,9 @@ const nf = new Intl.NumberFormat("en-US");
 export const fmt = (n: number | null | undefined, digits = 0) =>
   n === null || n === undefined ? "–" : new Intl.NumberFormat("en-US", { maximumFractionDigits: digits }).format(n);
 export const fmtInt = (n: number | null | undefined) => (n === null || n === undefined ? "–" : nf.format(Math.round(n)));
+/** Small AI costs: 3 significant digits, e.g. US$0.0142. */
+export const fmtCost = (n: number | null | undefined) =>
+  n === null || n === undefined ? "–" : n === 0 ? "US$0" : n >= 1 ? fmtUsd(n) : `US$${n.toPrecision(3).replace(/0+$/, "")}`;
 export const fmtUsd = (n: number | null | undefined) =>
   n === null || n === undefined ? "–" : `US$${new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n)}`;
 export const fmtDate = (iso: string | null | undefined) =>
