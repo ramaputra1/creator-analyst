@@ -335,10 +335,12 @@ Non-secret settings are stored as JSON per key. `settings.py` holds `DEFAULTS` a
 | `general.timezone` | `"auto"` | `auto` = the OS time zone (`tzlocal`). Follows along when Rama moves to Indonesia. |
 | `general.owner` | `"Rama"` | Name used in prompts |
 | `general.language` | `"English"` | Language for reports, answers, and proposal reasons |
+| `general.welcome_done` | `false` | Set by Finish or Skip in the Welcome wizard |
 | `schedule.collect` | `"06:00"` | Data collection time |
 | `schedule.alerts` | `"06:30"` | Alert check time |
 | `schedule.weekly` | `{"day": "mon", "time": "07:00"}` | Report + proposals |
 | `schedule.paused` | `false` | Pause every schedule |
+| `schedule.collect_on_open` | `false` | Also collect once each time the engine starts |
 | `ai.provider` | `"anthropic"` | `anthropic`, `openai`, `gemini`, `ollama` |
 | `ai.model_report` | `"claude-opus-5-5"` | Model for reports and proposals |
 | `ai.model_chat` | `"claude-opus-5-5"` | Model for Q&A |
@@ -350,6 +352,7 @@ Non-secret settings are stored as JSON per key. `settings.py` holds `DEFAULTS` a
 | `alerts` | `{"spike_x_median": 3.0, "drop_x_median": 0.3, "min_daily_views": 50}` | |
 | `profile.accounts` | from `config.example.yaml` (`accounts`) | Niche, goal, target country per account; used in prompts |
 | `telegram.chat_id` | `null` | Filled in automatically through pairing |
+| `youtube.reporting_jobs` | `[]` | YouTube Reporting API job ids created at login (reach reports, used in M8) |
 | `outcomes` | `{"min_views": 200, "threshold_pct": 10}` | Outcome tracker thresholds |
 
 ### 5.5 Secrets (keychain)
@@ -378,27 +381,32 @@ Notes:
   officially signed. Rama just picks Always Allow.
 - `memory` backend for tests and CI (`ANALYST_SECRETS=memory`). `env` backend for dev
   (`ANALYST_SECRET_<NAME>`, read-only). Never silently fall back to a text file.
-- Until the Settings page (M3), secrets are set from the terminal: `python -m analyst secret-set <name>`
-  (typed, not echoed) and `python -m analyst secret-status`.
+- Secrets are set in Settings or the Welcome wizard. `PUT /api/secrets/{name}` only accepts keys
+  Rama types (`anthropic_api_key`, `openai_api_key`, `gemini_api_key`, `telegram_bot_token`,
+  `google_oauth_client`, `instagram_token`, `meta_app_secret`, `tiktok_client_secret`); login tokens are only written by
+  the login flows. The terminal still works: `python -m analyst secret-set <name>` (typed, not echoed)
+  and `python -m analyst secret-status`.
 
 ## 6. Python engine modules
 
 | Module | Responsibility | Main public functions |
 | --- | --- | --- |
 | `paths.py` | Folder locations | `data_dir()`, `db_path()`, `logs_dir()`, `backups_dir()`, `static_dir()` (PyInstaller: `sys._MEIPASS/web_dist`; dev: `web/dist`) |
-| `settings.py` | Non-secret settings | `get(conn, key)`, `set(conn, key, value)`, `all(conn)`, `DEFAULTS` |
+| `settings.py` | Non-secret settings | `get(conn, key)`, `set(conn, key, value)`, `all(conn)`, `validate(key, value)`, `DEFAULTS` |
+| `accounts.py` | Connection status per platform | `get(conn, platform)`, `update(...)`, `connected_ok(...)`, `failed(conn, platform, message, needs_login)`, `disconnect(...)` |
+| `schedule.py` | Scheduler | `Schedule.start()`, `reload()`, `pause()`, `catch_up()`, `next_runs()`; `due_jobs(...)`, `set_paused(paused)` |
 | `secrets.py` | Keychain | `get_secret(name)`, `set_secret(name, value)`, `delete_secret(name)`, `status()` |
 | `security.py` | Local access | `/auth/launch` handler, Host/Origin/cookie middleware |
 | `control.py` | Protocol with the shell | `announce_ready(port)`, `send_cmd(dict)`, `watch_stdin(handlers)`, `watch_parent(pid)` |
 | `logs.py` | Logging | `setup()`: stderr + `logs/backend.log` (5 × 2 MB), `mask(text)` for tokens |
 | `collectors/*` | Read APIs, write snapshots | `Collector.collect(conn, today) -> CollectResult` |
 | `actions/*` | Write to platforms | `Executor.apply(proposal)`, `Executor.revert(action_row)` |
-| `oauth/*` | Account login | `start(write: bool) -> auth_url`, `handle_callback(state, code)` |
+| `oauth/*` | Account login | `google.start(port, write) -> auth_url`, `google.finish(conn, state, code, error)` |
 | `ai/*` | AI providers | `registry.complete(purpose, system, messages, json_schema=None)` |
 | `metrics.py` | Every number | `build_summary(conn, config, today)` (exists) |
 | `report.py`, `proposals.py`, `chat.py` | Prompts and AI flow | Exist; AI calls move to `ai.registry` |
 | `outcomes.py` | Outcome tracker | `record_baseline(conn, proposal_id)`, `check_due(conn, today)` |
-| `jobs.py` | Jobs and scheduler | `collect()`, `check_alerts()`, `weekly()`, `track_outcomes()`, `backup()`, `refresh_tokens()`, `catch_up()` |
+| `jobs.py` | Job functions and the run lock | `collect()`, `check_alerts()`, `weekly()`, `track_outcomes()`, `backup()`, `refresh_tokens()`, `start(name)`, `last_success(conn)` |
 | `notify.py`, `telegram_bot.py` | Telegram | Exist; token and chat id come from secrets/settings |
 
 ### 6.1 Collector interface
@@ -472,25 +480,25 @@ Every endpoint under `/api` uses JSON and needs the session cookie, except those
 | `GET /api/chat`, `POST /api/chat` | Q&A | Exists |
 | `GET/POST/DELETE /api/campaigns`, `POST /api/campaigns/link` | Whop | Exists |
 | `GET /api/alerts` | Alert history | Exists |
-| `GET /api/status` | Last jobs, next runs, connection status | Exists, add connections |
-| `POST /api/jobs/{name}` | `collect`, `alerts`, `report`, `outcomes`, `backup` | Exists, add two |
-| `GET /api/settings`, `PUT /api/settings` | Non-secret settings | New |
-| `GET /api/secrets` | Secret status (no values) | New |
-| `PUT /api/secrets/{name}` `{value}`, `DELETE /api/secrets/{name}` | Save or delete in the keychain | New |
-| `GET /api/connections` | Status per platform | New |
-| `POST /api/connections/{platform}/test` | Test a connection | New |
-| `POST /api/connections/youtube/start` `{write}` | Open the browser for Google consent | New |
-| `GET /oauth/google/callback` | OAuth callback, validated with `state` | New, no cookie |
+| `GET /api/status` | Last jobs, next runs, connection flags, `paused`, `timezone`, `version`, `ai_cost_month` | M3 |
+| `POST /api/jobs/{name}` | `collect`, `alerts`, `report`, `outcomes`, `backup` | `backup` added in M3; `outcomes` in M6 |
+| `GET /api/settings`, `PUT /api/settings` | Non-secret settings; PUT validates every key first, then saves all or none | M3 |
+| `GET /api/secrets` | Secret status (no values) | M3 |
+| `PUT /api/secrets/{name}` `{value}`, `DELETE /api/secrets/{name}` | Save or delete in the keychain (see 5.5) | M3 |
+| `GET /api/connections` | Status per platform | M3 |
+| `POST /api/connections/{platform}/test` | Test a connection | M3 (YouTube, Telegram) |
+| `POST /api/connections/youtube/start` `{write}` | Open the browser for Google consent | M3 |
+| `GET /oauth/google/callback` | OAuth callback, validated with `state` (one use, 10 minutes) | M3, no cookie |
 | `POST /api/connections/tiktok/start`, `GET /oauth/tiktok/callback` | TikTok login (PKCE) | New |
 | `POST /api/connections/facebook/exchange` `{app_id, short_token}` | Exchange for a Page token | New |
-| `POST /api/connections/telegram/pair` | Create a 6-digit pairing code | New |
+| `POST /api/connections/telegram/pair` | Create a 6-digit pairing code | M3 |
 | `POST /api/imports/tiktok-csv` (multipart) | Import preview | New |
 | `POST /api/imports/{id}/commit` | Save the import | New |
 | `GET /api/ai/usage?month=` | AI cost per month | New |
 | `POST /api/ai/test` | Test the active provider | New |
 | `GET /api/ai/models?provider=` | Model list (Ollama from `/api/tags`) | New |
-| `POST /api/system/open-folder` `{which: data, logs}` | Open a folder in Finder/Explorer | New |
-| `POST /api/system/backup`, `GET /api/system/export` | Backup and CSV zip export | New |
+| `POST /api/system/open-folder` `{which: data, logs}` | Open a folder in Finder/Explorer | M3 |
+| `POST /api/system/backup`, `GET /api/system/export` | Backup (M3) and CSV zip export | Backup M3 |
 
 The old password login (`APP_PASSWORD`, `/api/login`) was removed in M1. The only way to get the session
 cookie is `/auth/launch`. When `serve` is started by hand (no `ANALYST_LAUNCH_TOKEN`), it creates a
@@ -658,7 +666,9 @@ not proof. Small channels vary a lot from day to day.
 - APScheduler `AsyncIOScheduler` in the FastAPI lifespan (already exists), with
   `job_defaults={"coalesce": True, "misfire_grace_time": 6 * 3600, "max_instances": 1}`.
 - Time zone from `general.timezone` (`auto` = `tzlocal.get_localzone()`).
-- Schedules are read from settings and re-registered when settings change.
+- Schedules are read from settings and re-registered when settings change (`analyst/schedule.py`;
+  `PUT /api/settings` calls `reload()` when a schedule key or the time zone changes).
+- `schedule.collect_on_open`: when true, `collect` also runs once right after start.
 
 | Job | Default | Contents |
 | --- | --- | --- |
@@ -669,9 +679,10 @@ not proof. Small channels vary a lot from day to day.
 | `outcomes` | 07:30 | `outcomes.check_due()` |
 | `report` | Monday 07:00 | Report + proposals, sent to Telegram |
 
-Catch-up: 60 seconds after start, `jobs.catch_up()` reads the last success of each job in
-`job_runs`. If `collect` was more than 20 hours ago, or `report` more than 7 days ago and its
-scheduled time has passed, run it once. The same job never runs twice at once (the existing lock
+Catch-up: 60 seconds after start, `Schedule.catch_up()` reads the last success of each job in
+`job_runs`. If `collect` never succeeded or last succeeded more than 20 hours ago, run it once. If the
+latest scheduled `report` time has passed with no successful `report` since, run it once (only when an
+AI provider is available). Nothing runs while paused. The same job never runs twice at once (the existing lock
 in `jobs._run`).
 
 If the laptop is asleep at the scheduled time, the job runs when it wakes up (within 6 hours) or
@@ -680,8 +691,11 @@ through catch-up.
 ## 11. Telegram
 
 - Long polling inside the engine (already exists). Only serves `telegram.chat_id`.
-- Pairing: in Settings, Rama pastes the bot token and presses Connect. The app shows a 6-digit code
-  valid for 10 minutes. Rama sends that code to the bot; the bot saves the sender's chat id.
+- Pairing: in Settings, Rama pastes the bot token, saves it, and presses Show pairing code. The app
+  shows a 6-digit code valid for 10 minutes. Rama sends that code to the bot; the bot saves the
+  sender's chat id in `telegram.chat_id`. Five wrong codes use up the code. Anyone else gets only
+  "This bot is private" and no data.
+- `/cost` sums `reports.cost_usd` for the month until M4 adds `ai_usage`.
 - Commands: `/summary`, `/proposals`, `/report`, `/collect`, `/cost` (AI cost this month), `/pause`,
   `/resume`, `/help`. Free text goes to Q&A.
 - Proposals are sent with Approve and Reject buttons. Approving a write action needs a second

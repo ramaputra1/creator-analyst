@@ -135,7 +135,61 @@ export type Status = {
   next_runs: Record<string, string>;
   job_history: { id: number; job: string; started_at: string; finished_at: string | null; ok: number | null; detail: string | null }[];
   timezone: string;
+  paused: boolean;
+  version: string;
+  ai_cost_month: number;
 };
+
+// Settings keys and value shapes: BLUEPRINT section 5.4 / analyst/settings.py
+export type AccountProfile = { platform: string; name: string; goal: string; niche: string; target_country?: string };
+export type SettingsValues = {
+  "general.timezone": string;
+  "general.owner": string;
+  "general.language": string;
+  "general.welcome_done": boolean;
+  "schedule.collect": string;
+  "schedule.alerts": string;
+  "schedule.weekly": { day: string; time: string };
+  "schedule.paused": boolean;
+  "schedule.collect_on_open": boolean;
+  "ai.provider": string;
+  "ai.model_report": string;
+  "ai.model_chat": string;
+  "ai.effort": string;
+  "ai.monthly_budget_usd": number;
+  targets: { yt_watch_hours_12m: number; yt_subscribers: number };
+  alerts: { spike_x_median: number; drop_x_median: number; min_daily_views: number };
+  outcomes: { min_views: number; threshold_pct: number };
+  "profile.accounts": AccountProfile[];
+  "telegram.chat_id": string | null;
+};
+
+export type SecretStatus = Record<string, { set: boolean; hint: string | null }>;
+
+export type Connection = {
+  platform: string;
+  status: "not_connected" | "connected" | "needs_login" | "error";
+  display_name: string | null;
+  account_id: string | null;
+  can_write: number;
+  last_ok_at: string | null;
+  last_error: string | null;
+  updated_at: string | null;
+};
+export type Connections = {
+  youtube: Connection & { client_json_set: boolean; reporting_jobs: number };
+  telegram: Connection & { token_set: boolean; paired: boolean; bot_running: boolean; pairing_active: boolean };
+  instagram: Connection;
+  facebook: Connection;
+  tiktok: Connection;
+  ai: { status: string; provider: string };
+};
+
+export const saveSettings = (values: Partial<SettingsValues>) =>
+  api<SettingsValues>("/settings", { method: "PUT", json: values });
+export const putSecret = (name: string, value: string) =>
+  api<{ set: boolean; hint: string | null }>(`/secrets/${name}`, { method: "PUT", json: { value } });
+export const deleteSecret = (name: string) => api(`/secrets/${name}`, { method: "DELETE" });
 
 // ---- number formatting ----
 const nf = new Intl.NumberFormat("en-US");

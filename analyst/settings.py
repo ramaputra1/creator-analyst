@@ -58,13 +58,15 @@ class OutcomeRules(_Model):
 
 # Key -> type used to validate values written with set().
 TYPES: dict[str, Any] = {
-    "general.timezone": NonEmpty,
+    "general.timezone": Annotated[str, Field(min_length=1, max_length=64)],
     "general.owner": NonEmpty,
     "general.language": NonEmpty,
+    "general.welcome_done": bool,
     "schedule.collect": HHMM,
     "schedule.alerts": HHMM,
     "schedule.weekly": Weekly,
     "schedule.paused": bool,
+    "schedule.collect_on_open": bool,
     "ai.provider": Literal["anthropic", "openai", "gemini", "ollama"],
     "ai.model_report": NonEmpty,
     "ai.model_chat": NonEmpty,
@@ -77,16 +79,19 @@ TYPES: dict[str, Any] = {
     "profile.accounts": list[AccountProfile],
     "telegram.chat_id": str | None,
     "outcomes": OutcomeRules,
+    "youtube.reporting_jobs": list[str],
 }
 
 DEFAULTS: dict[str, Any] = {
     "general.timezone": "auto",
     "general.owner": "Rama",
     "general.language": "English",
+    "general.welcome_done": False,
     "schedule.collect": "06:00",
     "schedule.alerts": "06:30",
     "schedule.weekly": {"day": "mon", "time": "07:00"},
     "schedule.paused": False,
+    "schedule.collect_on_open": False,
     "ai.provider": "anthropic",
     "ai.model_report": "claude-opus-5-5",
     "ai.model_chat": "claude-opus-5-5",
@@ -104,6 +109,7 @@ DEFAULTS: dict[str, Any] = {
     }],
     "telegram.chat_id": None,
     "outcomes": {"min_views": 200, "threshold_pct": 10},
+    "youtube.reporting_jobs": [],
 }
 
 _ADAPTERS = {key: TypeAdapter(typ) for key, typ in TYPES.items()}
@@ -115,9 +121,16 @@ def validate(key: str, value: Any) -> Any:
         raise KeyError(f"Unknown setting: {key}")
     adapter = _ADAPTERS[key]
     try:
-        return adapter.dump_python(adapter.validate_python(value), mode="json")
+        stored = adapter.dump_python(adapter.validate_python(value), mode="json")
     except ValidationError as e:
         raise ValueError(f"Invalid value for {key}: {e.errors()[0]['msg']}") from None
+    if key == "general.timezone" and stored != "auto":
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+        try:
+            ZoneInfo(stored)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ValueError(f"Unknown time zone: {stored}") from None
+    return stored
 
 
 def get(conn: sqlite3.Connection, key: str) -> Any:

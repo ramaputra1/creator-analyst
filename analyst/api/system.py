@@ -1,10 +1,16 @@
-"""Health, status, and manual job runs."""
+"""Health, status, manual job runs, backup, and opening the data or log folder."""
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Request
+import datetime as dt
+import subprocess
+import sys
+from typing import Literal
 
-from analyst import __version__, ai, jobs, notify
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel
+
+from analyst import __version__, ai, jobs, metrics, notify, paths, schedule, settings
 from analyst.api.deps import Conn, auth
 from analyst.collectors import youtube
 
@@ -14,17 +20,15 @@ public = APIRouter(prefix="/api")  # no session cookie needed
 
 @public.get("/health")
 def health(request: Request):
-    scheduler = request.app.state.scheduler
-    return {"ok": True, "version": __version__,
-            "scheduler": bool(scheduler and scheduler.running), "bot": request.app.state.bot_running}
+    sched = request.app.state.schedule
+    return {"ok": True, "version": __version__, "scheduler": bool(sched and sched.running),
+            "bot": request.app.state.bot.running}
 
 
 @router.get("/status")
 def status(request: Request, c: Conn):
-    scheduler = request.app.state.scheduler
+    sched = request.app.state.schedule
     runs = [dict(r) for r in c.execute("SELECT * FROM job_runs ORDER BY id DESC LIMIT 20")]
-    nxt = ({j.id: j.next_run_time.isoformat() for j in scheduler.get_jobs() if j.next_run_time}
-           if scheduler and scheduler.running else {})
     return {
         "connections": {
             "youtube": youtube.connected(),
@@ -35,9 +39,12 @@ def status(request: Request, c: Conn):
             "claude": ai.available(),
         },
         "running_jobs": jobs.running(),
-        "next_runs": nxt,
+        "next_runs": sched.next_runs() if sched else {},
         "job_history": runs,
-        "timezone": request.app.state.timezone,
+        "timezone": sched.tz if sched else schedule.timezone_name(settings.all(c)),
+        "paused": settings.get(c, "schedule.paused"),
+        "version": __version__,
+        "ai_cost_month": metrics.ai_cost_month(c, dt.date.today()),
     }
 
 
@@ -48,3 +55,22 @@ def run_job(name: str):
     if name == "report" and not ai.available():
         raise HTTPException(503, "No Claude API key is set.")
     return {"status": jobs.start(name)}
+
+
+@router.post("/system/backup")
+def backup_now():
+    return {"status": jobs.start("backup")}
+
+
+class Folder(BaseModel):
+    which: Literal["data", "logs"]
+
+
+@router.post("/system/open-folder")
+def open_folder(body: Folder):
+    """Open the data or log folder in Finder / Explorer. The engine runs on Rama's own machine."""
+    folder = paths.data_dir() if body.which == "data" else paths.logs_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    opener = {"darwin": ["open"], "win32": ["explorer"]}.get(sys.platform, ["xdg-open"])
+    subprocess.Popen([*opener, str(folder)])
+    return {"ok": True, "path": str(folder)}

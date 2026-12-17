@@ -90,8 +90,10 @@ TikTok access tokens last 24 hours and are refreshed automatically every day. Re
 ## Telegram
 
 1. In Telegram, open @BotFather, send `/newbot`, follow the steps, and copy the bot token.
-2. Paste it into Settings > Telegram > Connect. The app shows a 6-digit code.
-3. Send that code to your new bot within 10 minutes. The bot will only serve your chat.
+2. Paste it into Settings > Telegram > Bot token and press Save, then press Show pairing code.
+   The app shows a 6-digit code.
+3. Send that code to your new bot within 10 minutes. The bot will only serve your chat. Five wrong
+   codes use up the code; press Show pairing code again for a new one.
 
 ## Whop
 

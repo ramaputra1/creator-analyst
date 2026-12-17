@@ -46,8 +46,8 @@ def serve(db_path: str, port: int, stdin_watch: bool) -> None:
 
     import uvicorn
 
-    from analyst import control, jobs
-    from analyst.api.app import create_app, set_paused
+    from analyst import control, jobs, schedule
+    from analyst.api.app import create_app
 
     jobs.DB_PATH = db_path
     conn = db.connect(db_path)  # migrations run here, before READY
@@ -72,7 +72,7 @@ def serve(db_path: str, port: int, stdin_watch: bool) -> None:
 
     if stdin_watch:
         control.watch_stdin({"shutdown": shutdown, "run": run,
-                             "pause": lambda: set_paused(app, True), "resume": lambda: set_paused(app, False)})
+                             "pause": lambda: schedule.set_paused(True), "resume": lambda: schedule.set_paused(False)})
     parent = os.environ.get("ANALYST_PARENT_PID", "")
     if parent.isdigit():
         control.watch_parent(int(parent), shutdown)
@@ -146,7 +146,12 @@ def main(argv: list[str] | None = None) -> None:
 
     if args.cmd == "youtube-login":
         from analyst.collectors import youtube
-        youtube.login(args.client_secret_file, write=args.write)
+        channel_id, title, can_write = youtube.login(args.client_secret_file, write=args.write)
+        from analyst import accounts
+        conn = db.connect(db_path)
+        accounts.connected_ok(conn, "youtube", account_id=channel_id, display_name=title, can_write=int(can_write))
+        conn.close()
+        print(f"YouTube connected: {title}")
         return
 
     if args.cmd == "serve":

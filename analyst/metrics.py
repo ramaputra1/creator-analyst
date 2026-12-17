@@ -242,3 +242,13 @@ def build_summary(conn: sqlite3.Connection, config: dict, today: dt.date | None 
     summary["whop"] = whop_estimates(conn, today)
     summary["whop_total_estimate_usd"] = round(sum(w["estimated_payout_usd"] for w in summary["whop"]), 2)
     return summary
+
+
+def ai_cost_month(conn: sqlite3.Connection, today: dt.date) -> float:
+    """AI spend in today's calendar month (US$).
+
+    Until M4 records every AI call in ai_usage, the saved reports are the only cost record."""
+    month = today.strftime("%Y-%m")
+    row = conn.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM reports WHERE substr(created_at, 1, 7) = ?",
+                       (month,)).fetchone()
+    return round(row[0], 4)

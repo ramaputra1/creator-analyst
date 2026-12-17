@@ -133,3 +133,63 @@ export function ErrorNote({ message }: { message: string }) {
 export function Loading() {
   return <p className="text-sm text-[var(--text-secondary)]">Loading…</p>;
 }
+
+// ---- form controls ----
+const INPUT =
+  "w-full rounded-lg border border-black/10 bg-transparent px-3 py-2 text-sm outline-none focus:border-[var(--series-1)] dark:border-white/15";
+
+export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
+  return (
+    <label className="block">
+      <span className="text-sm font-medium">{label}</span>
+      <div className="mt-1.5">{children}</div>
+      {hint && <span className="mt-1 block text-xs text-[var(--text-secondary)]">{hint}</span>}
+    </label>
+  );
+}
+
+export function TextInput({ value, onChange, type = "text", placeholder, list, min, step, autoComplete = "off" }: {
+  value: string | number;
+  onChange: (v: string) => void;
+  type?: "text" | "password" | "number" | "time";
+  placeholder?: string;
+  list?: string;
+  min?: number;
+  step?: number | "any";
+  autoComplete?: string;
+}) {
+  return (
+    <input className={INPUT} type={type} value={value} placeholder={placeholder} list={list} min={min} step={step}
+      autoComplete={autoComplete} spellCheck={false} onChange={(e) => onChange(e.target.value)} />
+  );
+}
+
+export function Select({ value, onChange, options }: {
+  value: string;
+  onChange: (v: string) => void;
+  options: { value: string; label: string }[];
+}) {
+  return (
+    <select className={INPUT} value={value} onChange={(e) => onChange(e.target.value)}>
+      {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+    </select>
+  );
+}
+
+export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <label className="flex cursor-pointer items-center gap-2 text-sm">
+      <input type="checkbox" className="h-4 w-4 accent-[var(--series-1)]" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      {label}
+    </label>
+  );
+}
+
+export function Note({ children, tone = "info" }: { children: ReactNode; tone?: "info" | "good" | "error" }) {
+  const styles = {
+    info: "bg-black/5 text-[var(--text-secondary)] dark:bg-white/5",
+    good: "bg-emerald-50 text-emerald-900 dark:bg-emerald-500/10 dark:text-emerald-300",
+    error: "bg-red-50 text-red-800 dark:bg-red-500/10 dark:text-red-300",
+  }[tone];
+  return <p className={`rounded-lg p-3 text-sm ${styles}`}>{children}</p>;
+}

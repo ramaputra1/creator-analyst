@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import os
 
 import requests
 
@@ -19,8 +18,14 @@ def _token() -> str | None:
 
 
 def _chat_id() -> str | None:
-    # Moves to the telegram.chat_id setting with pairing in M3.5.
-    return os.environ.get("TELEGRAM_CHAT_ID") or None
+    """The paired chat (telegram.chat_id setting)."""
+    from analyst import db, jobs, settings  # jobs imports this module
+
+    conn = db.connect(jobs.DB_PATH)
+    try:
+        return settings.get(conn, "telegram.chat_id") or None
+    finally:
+        conn.close()
 
 
 def configured() -> bool:

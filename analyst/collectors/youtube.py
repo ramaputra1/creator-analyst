@@ -12,6 +12,7 @@ import logging
 import re
 import sqlite3
 
+from google.auth.exceptions import RefreshError
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
@@ -35,13 +36,74 @@ def connected() -> bool:
     return bool(secrets.get_secret("youtube_refresh_token") and secrets.get_secret("google_oauth_client"))
 
 
-def _client_ids(client_json: str) -> tuple[str, str]:
+def client_ids(client_json: str) -> tuple[str, str]:
     """client_id and client_secret from a Google OAuth client JSON (type Desktop or Web)."""
-    data = json.loads(client_json)
-    section = data.get("installed") or data.get("web") or {}
+    try:
+        data = json.loads(client_json)
+    except ValueError:
+        raise ValueError("This is not a JSON file. Download the OAuth client JSON from Google Cloud.") from None
+    section = (data.get("installed") or data.get("web") or {}) if isinstance(data, dict) else {}
     if not section.get("client_id") or not section.get("client_secret"):
-        raise RuntimeError("The Google OAuth client JSON has no client_id or client_secret.")
+        raise ValueError("The file is not a Google OAuth client JSON (no client_id or client_secret).")
     return section["client_id"], section["client_secret"]
+
+
+def is_auth_error(e: Exception) -> bool:
+    """The saved login no longer works: Rama has to connect again."""
+    return isinstance(e, RefreshError) or (isinstance(e, HttpError) and e.resp.status == 401)
+
+
+def describe_error(e: Exception) -> str:
+    if isinstance(e, RefreshError):
+        return "Google rejected the saved login (expired or revoked)."
+    if isinstance(e, HttpError):
+        return f"YouTube API error {e.resp.status}: {e._get_reason()}"
+    return f"{type(e).__name__}: {e}"
+
+
+def channel_identity(creds: Credentials) -> tuple[str, str]:
+    """(channel id, channel title) of the signed-in account."""
+    data = build("youtube", "v3", credentials=creds, cache_discovery=False)
+    items = data.channels().list(part="snippet", mine=True).execute().get("items", [])
+    if not items:
+        raise RuntimeError("This Google account has no YouTube channel.")
+    return items[0]["id"], items[0]["snippet"]["title"]
+
+
+def test_connection() -> tuple[str, str]:
+    return channel_identity(stored_credentials())
+
+
+def ensure_reporting_jobs(creds: Credentials) -> list[str]:
+    """Create Reporting API jobs for the channel reach reports (impressions, thumbnail CTR), once.
+
+    Google only starts generating a report after its job exists, so this runs at connect time
+    even though the data is first used in M8. Returns the job ids."""
+    svc = build("youtubereporting", "v1", credentials=creds, cache_discovery=False)
+    types, token = [], None
+    while True:
+        resp = svc.reportTypes().list(pageToken=token).execute()
+        types += [t["id"] for t in resp.get("reportTypes", [])]
+        token = resp.get("nextPageToken")
+        if not token:
+            break
+    wanted = sorted(t for t in types if t.startswith("channel_reach"))
+    if not wanted:
+        log.warning("No channel reach report type offered by the Reporting API.")
+        return []
+    existing, token = {}, None
+    while True:
+        resp = svc.jobs().list(pageToken=token).execute()
+        existing |= {j["reportTypeId"]: j["id"] for j in resp.get("jobs", [])}
+        token = resp.get("nextPageToken")
+        if not token:
+            break
+    for report_type in wanted:
+        if report_type not in existing:
+            job = svc.jobs().create(body={"reportTypeId": report_type, "name": f"social-analyst {report_type}"}).execute()
+            existing[report_type] = job["id"]
+            log.info("Reporting API job created for %s.", report_type)
+    return [existing[t] for t in wanted]
 
 
 def stored_credentials() -> Credentials:
@@ -49,7 +111,7 @@ def stored_credentials() -> Credentials:
     client_json = secrets.get_secret("google_oauth_client")
     if not refresh_token or not client_json:
         raise RuntimeError("YouTube is not connected. Run: python -m analyst youtube-login client_secret.json")
-    client_id, client_secret = _client_ids(client_json)
+    client_id, client_secret = client_ids(client_json)
     return Credentials(
         token=None,
         refresh_token=refresh_token,
@@ -60,7 +122,7 @@ def stored_credentials() -> Credentials:
     )
 
 
-def login(client_secret_file: str, write: bool = False) -> None:
+def login(client_secret_file: str, write: bool = False) -> tuple[str, str, bool]:
     """Open the browser once to grant permission, then save the client JSON and refresh token in the keychain.
 
     write=True adds permission to change video metadata (for the Proposals feature).
@@ -70,7 +132,7 @@ def login(client_secret_file: str, write: bool = False) -> None:
     from google_auth_oauthlib.flow import InstalledAppFlow
 
     client_json = Path(client_secret_file).read_text(encoding="utf-8")
-    _client_ids(client_json)  # fail early on a wrong file
+    client_ids(client_json)  # fail early on a wrong file
     scopes = SCOPES + ([WRITE_SCOPE] if write else [])
     flow = InstalledAppFlow.from_client_secrets_file(client_secret_file, scopes)
     creds = flow.run_local_server(port=0, access_type="offline", prompt="consent")
@@ -79,6 +141,8 @@ def login(client_secret_file: str, write: bool = False) -> None:
     secrets.set_secret("google_oauth_client", client_json)
     secrets.set_secret("youtube_refresh_token", creds.refresh_token)
     log.info("YouTube connected; credentials saved in the keychain.")
+    channel_id, title = channel_identity(creds)
+    return channel_id, title, write
 
 
 def parse_iso_duration(value: str) -> int:
@@ -95,6 +159,14 @@ def _rows(resp: dict) -> list[dict]:
     return [dict(zip(names, r)) for r in resp.get("rows", []) or []]
 
 
+def _thumbnail(snippet: dict) -> str | None:
+    thumbs = snippet.get("thumbnails") or {}
+    for size in ("maxres", "standard", "high", "medium", "default"):
+        if thumbs.get(size, {}).get("url"):
+            return thumbs[size]["url"]
+    return None
+
+
 class YouTubeCollector:
     def __init__(self, conn: sqlite3.Connection, creds: Credentials | None = None, today: dt.date | None = None):
         self.conn = conn
@@ -109,7 +181,7 @@ class YouTubeCollector:
         resp = self.data.channels().list(part="snippet,contentDetails,statistics", mine=True).execute()
         items = resp.get("items", [])
         if not items:
-            raise SystemExit("This Google account has no YouTube channel yet.")
+            raise RuntimeError("This Google account has no YouTube channel yet.")
         return items[0]
 
     def videos(self, uploads_playlist: str) -> list[dict]:
@@ -154,6 +226,7 @@ class YouTubeCollector:
                 "url": f"https://www.youtube.com/watch?v={v['id']}",
                 "description": v["snippet"].get("description", ""),
                 "tags": ", ".join(v["snippet"].get("tags", [])),
+                "thumbnail_url": _thumbnail(v["snippet"]),
             })
         if not videos:
             self.conn.commit()

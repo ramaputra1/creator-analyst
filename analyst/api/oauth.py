@@ -1,0 +1,34 @@
+"""OAuth callbacks. Reached by the system browser, so no session cookie; `state` is the check."""
+
+from __future__ import annotations
+
+import html
+
+from fastapi import APIRouter
+from fastapi.responses import HTMLResponse
+
+from analyst import db, jobs
+from analyst.oauth import google
+
+router = APIRouter()
+
+PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Social Analyst</title>
+<style>body{{font:16px -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;display:flex;min-height:90vh;
+align-items:center;justify-content:center;color:#111}}main{{max-width:28rem;text-align:center}}</style></head>
+<body><main><h1>{title}</h1><p>{message}</p></main></body></html>"""
+
+
+def _page(title: str, message: str, status: int = 200) -> HTMLResponse:
+    return HTMLResponse(PAGE.format(title=html.escape(title), message=html.escape(message)), status_code=status)
+
+
+@router.get(google.CALLBACK_PATH, include_in_schema=False)
+def google_callback(state: str = "", code: str | None = None, error: str | None = None):
+    conn = db.connect(jobs.DB_PATH)
+    try:
+        channel = google.finish(conn, state, code, error)
+    except google.LoginError as e:
+        return _page("YouTube not connected", str(e), 400)
+    finally:
+        conn.close()
+    return _page("YouTube connected", f"Channel: {channel}. You can close this tab and go back to Social Analyst.")
