@@ -15,13 +15,25 @@ Everything in this repo is in English: code, comments, UI text, reports, errors,
 
 ## Before writing code
 
-1. Read the relevant BLUEPRINT section and the ROADMAP task being worked on.
-2. Work on that task only. Do not work on tasks from other milestones.
-3. Write a short plan (files to change, tests to add). For changes to more than 3 files,
-   wait for Rama's approval.
+1. Read the relevant BLUEPRINT section and the ROADMAP stage being worked on.
+2. Work on that stage only. Do not work on tasks from other milestones.
+3. State a short plan (files to change, tests to add), then start. No approval wait, except for the
+   decisions listed under Workflow.
 4. For third-party SDKs (Anthropic, OpenAI, Gemini, Google APIs, Meta, TikTok, Tauri), check the
    latest official docs. Never guess function or parameter names.
 5. Ask before adding a new dependency.
+
+## Workflow
+
+- One ROADMAP stage = one branch (for example `m1-engine`) = one pull request. The agent creates the
+  branch from an up-to-date `main` and opens the PR with `gh pr create`.
+- The agent never runs `git commit` or `git push`. Rama reviews, commits, and pushes.
+- The agent never merges a PR.
+- Work through the stage's tasks in order. Run tests and `ruff check .` after each task.
+- Stop and ask only for: a new dependency, a change to a hard rule, or a choice the BLUEPRINT does
+  not settle.
+- Hand-over at the end of the stage: changes per task, how to test by hand, files to review first,
+  suggested commit messages, and the ROADMAP ticked.
 
 ## Commands
 
@@ -79,7 +91,7 @@ python packaging/build_sidecar.py && cd desktop && npm run tauri build
 
 - New or changed tests exist, and `python -m pytest -q` is green.
 - `npm run build` is green if the UI changed; `cargo clippy` is clean if Rust changed.
-- No secrets in the diff (`git diff | grep -iE "sk-|token|secret"` before committing).
+- No secrets in the diff (`git diff | grep -iE "sk-|token|secret"` before hand-over).
 - The BLUEPRINT is updated if behavior changed; the task is ticked in the ROADMAP.
 
 ## Current code map

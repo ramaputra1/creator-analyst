@@ -1,7 +1,7 @@
 # Social Analyst Roadmap
 
 Nine stages. Each stage ends with a usable app, and from M3 on the app reads real channel data. Work
-through them in order. One task = one AI session = one commit. The spec is in
+through them in order. One stage = one branch = one pull request. The spec is in
 [BLUEPRINT.md](BLUEPRINT.md); ready-to-use prompts are in [PROMPTS.md](PROMPTS.md).
 
 The day estimates below are rough estimates for part-time work with AI help.
@@ -20,14 +20,23 @@ The day estimates below are rough estimates for part-time work with AI help.
 
 ## How to work with the AI in your IDE
 
-1. One task per session. Open a new session for each task below (for example M1.3).
-2. The first sentence always tells the AI to read `AGENTS.md`, the relevant BLUEPRINT section, and the
-   ROADMAP task being worked on. The template is in PROMPTS.md.
-3. Ask for a plan first (files to change, tests to add). Approve it, then let the AI write code.
-4. Run the tests yourself. Paste error messages to the AI as they are.
-5. Read the diff before committing: no tokens, no changes outside the task, no disabled tests.
-6. Make small commits with clear messages, then tick the task in this file.
-7. If the AI starts going in circles or loses context, close the session and open a new one with a
+Roles: the AI writes code, runs tests, manages branches, and opens pull requests. Rama reviews,
+commits, and pushes. The AI never commits or pushes.
+
+1. The AI reads `AGENTS.md`, the relevant BLUEPRINT section, and this file, then picks the next
+   unticked stage. The template is in PROMPTS.md.
+2. The AI creates the stage branch from an up-to-date `main` (for example `m1-engine`).
+3. The AI works through the stage's tasks in order without stopping for approval. It stops only for
+   a decision that is Rama's to make, such as a new dependency.
+4. After each task the AI runs `python -m pytest -q` and `ruff check .` (plus `npm run build` if the
+   UI changed). Both must be green before the next task.
+5. At the end of the stage (or at a checkpoint in a large stage) the AI hands over: what changed per
+   task, how to test it by hand, the files to read first, and suggested commit messages. It ticks the
+   finished tasks in this file.
+6. Rama reviews the diff (no tokens, no changes outside the stage, no disabled tests), tests by hand
+   if needed, then commits and pushes.
+7. The AI opens the pull request with `gh pr create`. Rama merges it after CI is green.
+8. If the AI starts going in circles or loses context, close the session and open a new one with a
    status summary.
 
 ## M0. Repo foundation

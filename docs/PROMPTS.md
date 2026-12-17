@@ -1,19 +1,19 @@
 # Ready-to-use prompts for the AI in your IDE
 
-Copy one, replace the parts in square brackets, then send it in a new session. One task per session.
+Copy one, replace the parts in square brackets, then send it in a new session. One stage per session.
 These prompts work in Claude Code, Cursor, Copilot, Windsurf, or any other agent that can read the
 repo's files.
 
 ## General template
 
 ```text
-Read AGENTS.md, then section [section number] of docs/BLUEPRINT.md, then task [M?.?] in docs/ROADMAP.md.
-Work on task [M?.?] only.
-Before writing code, write a short plan: files to change or create, tests to add,
-and risks. Wait for my approval.
-After I approve: write the tests first, then the code, then run `pytest -q` (and `npm run build` if
-the UI changed). Do not change or disable other tests to make them pass.
-Done = every test is green, no secrets in the diff, and the task is ticked in ROADMAP.md.
+Read AGENTS.md, then the BLUEPRINT sections for stage [M?] in docs/ROADMAP.md.
+Work on stage [M?] only, on its own branch. State a short plan, then start.
+For each task: write the tests first, then the code, then run `pytest -q` and `ruff check .`
+(and `npm run build` if the UI changed). Do not change or disable other tests to make them pass.
+Do not commit or push. At the end, hand over: changes per task, how to test by hand, files to
+review first, and suggested commit messages.
+Done = every test is green, no secrets in the diff, and the tasks are ticked in ROADMAP.md.
 ```
 
 ## Fixing an error
