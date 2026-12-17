@@ -79,6 +79,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("ANALYST_SCHEDULER", "0")
     monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
     import importlib
+
     from analyst import jobs, web
     importlib.reload(jobs)
     importlib.reload(web)

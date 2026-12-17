@@ -139,6 +139,12 @@ def post_table(conn: sqlite3.Connection, platform: str, account: str, today: dt.
     return result
 
 
+def _remaining_pct_at(curve: list, x: float) -> float:
+    """Audience remaining (%) at the curve point closest to elapsed ratio x."""
+    best = min(curve, key=lambda c: abs(c["elapsed_ratio"] - x))
+    return round(best["watch_ratio"] * 100, 1)
+
+
 def retention_points(conn: sqlite3.Connection, platform: str) -> list[dict]:
     """Share of viewers still watching at 5%, 25%, 50%, and 90% of the duration."""
     out = []
@@ -155,15 +161,12 @@ def retention_points(conn: sqlite3.Connection, platform: str) -> list[dict]:
         title = conn.execute("SELECT title, duration_sec FROM posts WHERE platform=? AND post_id=?",
                              (platform, row["post_id"])).fetchone()
 
-        def at(x: float) -> float:
-            best = min(curve, key=lambda c: abs(c["elapsed_ratio"] - x))
-            return round(best["watch_ratio"] * 100, 1)
-
         out.append({
             "post_id": row["post_id"],
             "title": title["title"] if title else None,
             "duration_min": round((title["duration_sec"] or 0) / 60, 1) if title else None,
-            "audience_remaining_pct": {"5%": at(0.05), "25%": at(0.25), "50%": at(0.5), "90%": at(0.9)},
+            "audience_remaining_pct": {k: _remaining_pct_at(curve, x)
+                                       for k, x in (("5%", 0.05), ("25%", 0.25), ("50%", 0.5), ("90%", 0.9))},
         })
     return out
 

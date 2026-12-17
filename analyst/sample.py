@@ -114,8 +114,9 @@ def generate(conn: sqlite3.Connection, today: dt.date | None = None, seed: int =
     # Sample report and proposals so the web UI can be tried out
     conn.execute("INSERT INTO reports (created_at, period_end, markdown, cost_usd) VALUES (?, ?, ?, ?)", (
         f"{today.isoformat()}T00:05:00+00:00", (today - dt.timedelta(days=2)).isoformat(),
-        "## Summary\n(SAMPLE report from fake data.) Views rose 57% this week, driven by new Shorts.\n\n"
-        "## Actions for next week\n1. Make 2 Shorts from the video with the best retention.\n2. Change the title of videos below the median.", 0.21))
+        ("## Summary\n(SAMPLE report from fake data.) Views rose 57% this week, driven by new Shorts.\n\n"
+         "## Actions for next week\n1. Make 2 Shorts from the video with the best retention.\n"
+         "2. Change the title of videos below the median."), 0.21))
     for pid, kind, cur, new, why in [
         ("L09", "title", "The Tower of Babel | Bible Sleep Story",
          "The Tower of Babel: Calm Bible Story for Deep Sleep (2 Hours)", "SAMPLE: 7-day views are 0.2x the long-video median."),

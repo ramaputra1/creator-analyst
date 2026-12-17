@@ -162,7 +162,7 @@ def connect(path: Path | str = DEFAULT_DB) -> sqlite3.Connection:
 
 def now() -> str:
     import datetime as dt
-    return dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+    return dt.datetime.now(dt.UTC).isoformat(timespec="seconds")
 
 
 def _pk(conn: sqlite3.Connection, table: str) -> list[str]:

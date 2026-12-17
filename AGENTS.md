@@ -28,7 +28,8 @@ Everything in this repo is in English: code, comments, UI text, reports, errors,
 ```bash
 # Python engine
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
-pip install -r requirements.txt pytest                   # after M0.6: -r requirements-dev.txt
+pip install -r requirements.txt -r requirements-dev.txt
+ruff check .
 python -m pytest -q
 python -m analyst.cli sample                             # sample data in data/sample.db
 ANALYST_DEV=1 python -m analyst.cli --db data/sample.db serve --host 127.0.0.1   # http://127.0.0.1:8000
