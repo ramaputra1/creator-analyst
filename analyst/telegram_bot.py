@@ -7,11 +7,14 @@ is only told their own chat id, with no access to data.
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 
 import httpx
 
-from analyst import chat, db, jobs, metrics, notify, proposals
+from analyst import chat, db, jobs, metrics, notify, proposals, secrets, settings
+
+log = logging.getLogger(__name__)
 
 HELP = """Commands:
 /summary - numbers for the last 7 days
@@ -79,10 +82,10 @@ class Bot:
                         self.offset = u["update_id"] + 1
                         try:
                             await self.handle(client, u)
-                        except Exception as e:  # noqa: BLE001
-                            print("telegram handler error:", e)
+                        except Exception:
+                            log.exception("Telegram handler error")
                 except (httpx.HTTPError, TimeoutError) as e:
-                    print("telegram polling error:", e)
+                    log.warning("Telegram polling error: %s", e)
                     await asyncio.sleep(5)
 
     async def handle(self, client: httpx.AsyncClient, u: dict) -> None:
@@ -141,7 +144,7 @@ class Bot:
     def _with_conn(self, fn):
         conn = db.connect(jobs.DB_PATH)
         try:
-            return fn(conn, jobs.load_config())
+            return fn(conn, settings.all(conn))
         finally:
             conn.close()
 
@@ -161,8 +164,8 @@ class Bot:
         return self._with_conn(lambda conn, _: proposals.decide(conn, pid, ok))
 
 
-def from_env() -> Bot | None:
-    token = os.environ.get("TELEGRAM_BOT_TOKEN")
+def from_secrets() -> Bot | None:
+    token = secrets.get_secret("telegram_bot_token")
     if not token:
         return None
     # Without TELEGRAM_CHAT_ID the bot still runs, but only tells senders their chat id.

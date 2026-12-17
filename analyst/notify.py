@@ -1,16 +1,30 @@
-"""Send messages to Telegram. Without TELEGRAM_BOT_TOKEN, messages are only printed."""
+"""Send messages to Telegram. Without a bot token or chat id, messages only go to the log."""
 
 from __future__ import annotations
 
+import logging
 import os
 
 import requests
 
+from analyst import secrets
+
+log = logging.getLogger(__name__)
+
 LIMIT = 4000  # Telegram's message limit is 4096 characters
 
 
+def _token() -> str | None:
+    return secrets.get_secret("telegram_bot_token")
+
+
+def _chat_id() -> str | None:
+    # Moves to the telegram.chat_id setting with pairing in M3.5.
+    return os.environ.get("TELEGRAM_CHAT_ID") or None
+
+
 def configured() -> bool:
-    return bool(os.environ.get("TELEGRAM_BOT_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID"))
+    return bool(_token() and _chat_id())
 
 
 def chunks(text: str, limit: int = LIMIT) -> list[str]:
@@ -34,16 +48,18 @@ def chunks(text: str, limit: int = LIMIT) -> list[str]:
 
 
 def api(method: str, payload: dict) -> dict:
-    token = os.environ["TELEGRAM_BOT_TOKEN"]
+    token = _token()
+    if not token:
+        raise RuntimeError("Telegram bot token is not set.")
     resp = requests.post(f"https://api.telegram.org/bot{token}/{method}", json=payload, timeout=30)
     resp.raise_for_status()
     return resp.json()
 
 
 def send(text: str, chat_id: str | None = None, reply_markup: dict | None = None) -> bool:
-    chat = chat_id or os.environ.get("TELEGRAM_CHAT_ID")
-    if not os.environ.get("TELEGRAM_BOT_TOKEN") or not chat:
-        print(text)
+    chat = chat_id or _chat_id()
+    if not _token() or not chat:
+        log.info("Telegram not configured, message not sent:\n%s", text)
         return False
     parts = chunks(text)
     for i, part in enumerate(parts):

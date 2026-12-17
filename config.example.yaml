@@ -1,5 +1,6 @@
-# Copy to config.yaml and adjust. NEVER write secrets (tokens, API keys) here:
-# store them as environment variables / GitHub Secrets.
+# Old settings format. If config.yaml exists on first start, it is imported once into the
+# settings table; after that the app's Settings are used. NEVER write secrets (tokens, API keys)
+# here: they go in the keychain with `python -m analyst secret-set <name>`.
 
 owner: Rama
 report_language: English

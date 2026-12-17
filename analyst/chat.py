@@ -29,7 +29,7 @@ def answer(conn: sqlite3.Connection, config: dict, question: str, source: str, c
     conn.commit()
 
     summary = metrics.build_summary(conn, config)
-    task = TASK.format(language=config.get("report_language", "English"))
+    task = TASK.format(language=config.get("general.language", "English"))
     system = report.role_prompt(config) + "\n\n" + task + "\n\n" + report.data_block(summary)
     msgs = [{"role": r["role"], "content": r["content"]} for r in history(conn, HISTORY)]
     while msgs and msgs[0]["role"] != "user":  # the conversation must start with a user message

@@ -1,7 +1,7 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import { BrowserRouter, NavLink, Route, Routes } from "react-router-dom";
 import { api, ApiError } from "./api";
-import { Button, ErrorNote } from "./components/ui";
+import { ErrorNote } from "./components/ui";
 import Overview from "./pages/Overview";
 import Content from "./pages/Content";
 import Reports from "./pages/Reports";
@@ -20,33 +20,16 @@ const NAV = [
   { to: "/settings", label: "Settings" },
 ];
 
-function Login({ onDone }: { onDone: () => void }) {
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      await api("/login", { method: "POST", json: { password } });
-      onDone();
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
+function SignedOut() {
   return (
     <div className="flex min-h-screen items-center justify-center p-4">
-      <form onSubmit={submit} className="w-full max-w-sm rounded-xl border border-black/5 bg-[var(--surface)] p-6 shadow-sm dark:border-white/5">
+      <div className="w-full max-w-sm rounded-xl border border-black/5 bg-[var(--surface)] p-6 shadow-sm dark:border-white/5">
         <h1 className="text-lg font-semibold">Social Analyst</h1>
-        <p className="mt-1 text-sm text-[var(--text-secondary)]">Sign in to see your analytics.</p>
-        <label className="mt-5 block text-sm font-medium" htmlFor="pw">Password</label>
-        <input id="pw" type="password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)}
-          className="mt-1.5 w-full rounded-lg border border-black/10 bg-transparent px-3 py-2 text-sm outline-none focus:border-[var(--series-1)] dark:border-white/15" />
-        {error && <div className="mt-3"><ErrorNote message={error} /></div>}
-        <div className="mt-5"><Button type="submit" disabled={busy || !password}>{busy ? "Checking…" : "Sign in"}</Button></div>
-      </form>
+        <p className="mt-2 text-sm text-[var(--text-secondary)]">
+          This page is not signed in. Open Social Analyst from its window or tray icon. When the engine runs from a
+          terminal, use the link it printed.
+        </p>
+      </div>
     </div>
   );
 }
@@ -94,13 +77,13 @@ function Shell() {
 }
 
 export default function App() {
-  const [state, setState] = useState<"checking" | "in" | "login" | "error">("checking");
+  const [state, setState] = useState<"checking" | "in" | "signed_out" | "error">("checking");
   const [error, setError] = useState("");
   const check = () =>
     api("/status")
       .then(() => setState("in"))
       .catch((e: ApiError) => {
-        if (e.status === 401) setState("login");
+        if (e.status === 401) setState("signed_out");
         else {
           setError(e.message);
           setState("error");
@@ -108,13 +91,13 @@ export default function App() {
       });
   useEffect(() => {
     void check();
-    const out = () => setState("login");
+    const out = () => setState("signed_out");
     window.addEventListener("analyst:logout", out);
     return () => window.removeEventListener("analyst:logout", out);
   }, []);
   if (state === "checking") return null;
   if (state === "error") return <div className="p-8"><ErrorNote message={error} /></div>;
-  if (state === "login") return <Login onDone={() => setState("in")} />;
+  if (state === "signed_out") return <SignedOut />;
   return (
     <BrowserRouter>
       <Shell />

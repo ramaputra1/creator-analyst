@@ -3,12 +3,12 @@ import { api, fmtDateTime, type Status } from "../api";
 import { Badge, Button, Card, ErrorNote, Loading, PageHeader, useApi } from "../components/ui";
 
 const CONN: { key: string; label: string; how: string }[] = [
-  { key: "youtube", label: "YouTube", how: "Set YT_CLIENT_ID, YT_CLIENT_SECRET, YT_REFRESH_TOKEN in the server .env file. Create the refresh token once with: python -m analyst.cli youtube-login client_secret.json (add --write so Proposals can be applied)." },
+  { key: "youtube", label: "YouTube", how: "Run once: python -m analyst youtube-login client_secret.json (add --write so Proposals can be applied). The login is saved in the system keychain." },
   { key: "instagram", label: "Instagram", how: "Coming in a later phase (needs a Creator/Business account)." },
   { key: "facebook", label: "Facebook Page", how: "Coming in a later phase." },
   { key: "tiktok", label: "TikTok", how: "Coming after the TikTok developer app is approved." },
-  { key: "telegram", label: "Telegram", how: "Set TELEGRAM_BOT_TOKEN (from @BotFather) and TELEGRAM_CHAT_ID. Message the bot to find your chat id." },
-  { key: "claude", label: "Claude API", how: "Set ANTHROPIC_API_KEY from platform.claude.com. Set a small monthly spend limit." },
+  { key: "telegram", label: "Telegram", how: "Save the token from @BotFather with: python -m analyst secret-set telegram_bot_token. Then set TELEGRAM_CHAT_ID (message the bot to find your chat id)." },
+  { key: "claude", label: "Claude API", how: "Save a key from platform.claude.com with: python -m analyst secret-set anthropic_api_key. Set a small monthly spend limit." },
 ];
 
 const JOBS: Record<string, string> = { collect: "Collect data", alerts: "Check alerts", report: "Weekly report + proposals" };
@@ -27,18 +27,13 @@ export default function Settings() {
     }
   }
 
-  async function logout() {
-    await api("/logout", { method: "POST" });
-    window.location.href = "/";
-  }
-
   if (loading) return <Loading />;
   if (error) return <ErrorNote message={error} />;
   const s = data!;
 
   return (
     <>
-      <PageHeader title="Settings" subtitle={`Scheduler time zone: ${s.timezone}`} actions={<Button variant="secondary" onClick={logout}>Sign out</Button>} />
+      <PageHeader title="Settings" subtitle={`Scheduler time zone: ${s.timezone}`} />
       {msg && <p className="mb-4 text-sm text-[var(--text-secondary)]">{msg}</p>}
       <div className="grid gap-5 lg:grid-cols-2">
         <Card title="Connected accounts">

@@ -7,7 +7,7 @@ proposes changes that are only applied after you press **Approve**.
 ## Start here
 
 This repo is a starter kit. The Python engine, YouTube collector, AI reports, Telegram bot, and React UI
-already work and are tested (19 tests). The rest is built step by step following these documents:
+already work and are tested (`python -m pytest -q`). The rest is built step by step following these documents:
 
 | File | Purpose |
 | --- | --- |
@@ -17,23 +17,40 @@ already work and are tested (19 tests). The rest is built step by step following
 | [docs/PROMPTS.md](docs/PROMPTS.md) | Ready-to-use prompts per task |
 | [docs/SETUP-API.md](docs/SETUP-API.md) | How to get API keys and connect accounts |
 
-First step: do M0 in the ROADMAP.
+Progress is tracked in the ROADMAP.
 
 ## Try it now with sample data
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements.txt -r requirements-dev.txt
 cd web && npm install && npm run build && cd ..
-python -m analyst.cli sample                      # fake data in data/sample.db
-APP_PASSWORD=demo python -m analyst.cli --db data/sample.db serve
+python -m analyst sample                          # fake data in data/sample.db
+python -m analyst --db data/sample.db serve       # prints an "Open Social Analyst: http://127.0.0.1:8000/auth/launch?token=..." link
 ```
-Open http://localhost:8000, password `demo`. Ask AI and the report button need `ANTHROPIC_API_KEY`.
+Open the printed link. The engine only listens on 127.0.0.1. Ask AI and the report button need a
+Claude API key (see below).
 
-To work on the UI: run `serve` as above, then `cd web && npm run dev`
-(open http://localhost:5173; `/api` requests are forwarded to port 8000).
+To work on the UI: run `ANALYST_DEV=1 python -m analyst --db data/sample.db serve` (dev mode needs no
+launch link), then `cd web && npm run dev` and open http://localhost:5173 (`/api` is forwarded to
+port 8000).
 
-Tests: `python -m pytest -q`
+Tests: `python -m pytest -q` and `ruff check .`
+
+## Keys and accounts (until the Settings page in M3)
+
+Secrets live in the system keychain (macOS Keychain, Windows Credential Manager), never in files:
+
+```bash
+python -m analyst secret-set anthropic_api_key       # typed, not echoed
+python -m analyst secret-set telegram_bot_token
+python -m analyst youtube-login client_secret.json --write
+python -m analyst secret-status                      # which secrets are set, never the values
+```
+
+For dev without the keychain, `ANALYST_SECRETS=env` reads `ANALYST_SECRET_<NAME>` variables instead
+(see `.env.example`). The Telegram chat id is still the `TELEGRAM_CHAT_ID` variable until pairing (M3.5).
+Settings from an old `config.yaml` are imported once into the database on first start.
 
 ## Whop campaigns
 
@@ -45,7 +62,14 @@ before a clip stops being counted. The AI never proposes edits to linked clips.
 
 ```
 analyst/
-  web.py                 dashboard API + scheduler + bot in one process
+  __main__.py            `python -m analyst <command>` (PyInstaller entry)
+  api/                   local HTTP API: create_app(), routers, SPA
+  security.py            launch token, session cookie, Host and Origin checks
+  control.py             stdin/stdout protocol with the desktop shell
+  paths.py               data, log, backup, and static folders
+  settings.py            non-secret settings (settings table)
+  secrets.py             keychain access (keyring, memory, env backends)
+  logs.py                logging to stderr + logs/backend.log, tokens masked
   telegram_bot.py        two-way Telegram bot
   jobs.py                jobs: collect, alerts, report + proposals
   collectors/youtube.py  YouTube Data API + Analytics API (+ metadata changes after approval)
@@ -53,8 +77,8 @@ analyst/
   report.py, chat.py     report and Q&A prompts
   proposals.py           AI proposals and their execution
   ai.py                  Claude calls (claude-opus-5-5)
-  db.py                  SQLite schema
-  cli.py                 command line (serve, sample, youtube-login, collect, report, ...)
+  db.py                  SQLite schema + versioned migrations
+  cli.py                 command line (serve, sample, youtube-login, secret-set, collect, report, ...)
 web/                     React UI (Vite + Tailwind + Recharts)
 ```
 
@@ -67,8 +91,9 @@ web/                     React UI (Vite + Tailwind + Recharts)
 
 ## Old server mode (not maintained)
 
-The section below is from the server version, before the desktop design. The desktop version keeps
-every key in the app's Settings, not in `.env`. Kept for reference only.
+The section below is from the server version, before the desktop design. It no longer works since M1:
+the engine only accepts requests for 127.0.0.1, password login was removed, and keys live in the
+keychain instead of `.env`. Kept for reference only.
 
 ### Install on a server (VPS)
 

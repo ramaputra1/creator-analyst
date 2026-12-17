@@ -2,26 +2,17 @@
 
 from __future__ import annotations
 
-import os
+import logging
 import threading
-import traceback
-from pathlib import Path
 
-import yaml
+from analyst import alerts, db, metrics, notify, paths, proposals, report, settings
 
-from analyst import alerts, db, metrics, notify, proposals, report
+log = logging.getLogger(__name__)
 
-ROOT = Path(__file__).resolve().parent.parent
-DB_PATH = os.environ.get("ANALYST_DB", str(db.DEFAULT_DB))
+DB_PATH = str(paths.db_path())  # `serve --db` and the tests point this somewhere else
+JOBS = ("collect", "alerts", "report")
 _running: set[str] = set()
 _lock = threading.Lock()
-
-
-def load_config(path: str | None = None) -> dict:
-    for candidate in [path, os.environ.get("ANALYST_CONFIG"), ROOT / "config.yaml", ROOT / "config.example.yaml"]:
-        if candidate and Path(candidate).exists():
-            return yaml.safe_load(Path(candidate).read_text()) or {}
-    return {}
 
 
 def running() -> list[str]:
@@ -43,8 +34,8 @@ def _run(name: str, fn) -> str:
         detail = fn(conn) or "done"
         conn.execute("UPDATE job_runs SET finished_at=?, ok=1, detail=? WHERE id=?", (db.now(), str(detail)[:1000], run_id))
         return str(detail)
-    except Exception as e:  # noqa: BLE001
-        traceback.print_exc()
+    except Exception as e:
+        log.exception("Job %s failed", name)
         conn.execute("UPDATE job_runs SET finished_at=?, ok=0, detail=? WHERE id=?", (db.now(), str(e)[:1000], run_id))
         notify.send(f"Job \"{name}\" failed: {e}")
         return f"failed: {e}"
@@ -65,8 +56,8 @@ def start(name: str) -> str:
 def collect() -> str:
     def work(conn):
         done = []
-        if os.environ.get("YT_REFRESH_TOKEN"):
-            from analyst.collectors import youtube
+        from analyst.collectors import youtube
+        if youtube.connected():
             done.append(f"YouTube {youtube.YouTubeCollector(conn).collect()}")
         # Next phase: Instagram, Facebook, TikTok.
         return "; ".join(done) or "No accounts connected yet."
@@ -75,7 +66,7 @@ def collect() -> str:
 
 def check_alerts() -> str:
     def work(conn):
-        msgs = alerts.check(conn, load_config())
+        msgs = alerts.check(conn, settings.all(conn))
         for m in msgs:
             conn.execute("INSERT INTO alert_log (created_at, message) VALUES (?, ?)", (db.now(), m))
         if msgs:
@@ -86,7 +77,7 @@ def check_alerts() -> str:
 
 def weekly() -> str:
     def work(conn):
-        config = load_config()
+        config = settings.all(conn)
         summary = metrics.build_summary(conn, config)
         if not summary["accounts"]:
             return "Database is empty, report skipped."
