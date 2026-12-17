@@ -2,15 +2,26 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import logging
 import threading
 
-from analyst import alerts, db, metrics, notify, paths, proposals, report, settings
+from analyst import (
+    accounts,
+    alerts,
+    db,
+    metrics,
+    notify,
+    paths,
+    proposals,
+    report,
+    settings,
+)
 
 log = logging.getLogger(__name__)
 
 DB_PATH = str(paths.db_path())  # `serve --db` and the tests point this somewhere else
-JOBS = ("collect", "alerts", "report")
+JOBS = ("collect", "alerts", "report", "backup")
 _running: set[str] = set()
 _lock = threading.Lock()
 
@@ -47,21 +58,50 @@ def _run(name: str, fn) -> str:
 
 
 def start(name: str) -> str:
-    """Run a job on a separate thread (for web buttons and Telegram)."""
-    fn = {"collect": collect, "alerts": check_alerts, "report": weekly}[name]
-    threading.Thread(target=fn, daemon=True).start()
+    """Run a job on a separate thread (for web buttons, the tray, and Telegram)."""
+    threading.Thread(target=FUNCTIONS[name], daemon=True).start()
     return "started"
+
+
+def last_success(conn) -> dict[str, dt.datetime]:
+    """When each job last finished without an error (UTC)."""
+    rows = conn.execute("SELECT job, MAX(finished_at) AS t FROM job_runs WHERE ok=1 GROUP BY job").fetchall()
+    return {r["job"]: dt.datetime.fromisoformat(r["t"]) for r in rows if r["t"]}
+
+
+def _collect_youtube(conn) -> str:
+    from analyst.collectors import youtube
+    try:
+        result = youtube.YouTubeCollector(conn).collect()
+    except Exception as e:  # noqa: BLE001 - one platform failing must not stop the others
+        needs_login = youtube.is_auth_error(e)
+        accounts.failed(conn, "youtube", youtube.describe_error(e), needs_login=needs_login)
+        log.warning("YouTube collect failed: %s", youtube.describe_error(e))
+        return "YouTube: " + ("login expired, connect again in Settings" if needs_login else f"failed ({e})")
+    accounts.connected_ok(conn, "youtube")
+    return f"YouTube {result}"
 
 
 def collect() -> str:
     def work(conn):
-        done = []
         from analyst.collectors import youtube
+        done = []
         if youtube.connected():
-            done.append(f"YouTube {youtube.YouTubeCollector(conn).collect()}")
-        # Next phase: Instagram, Facebook, TikTok.
-        return "; ".join(done) or "No accounts connected yet."
+            done.append(_collect_youtube(conn))
+        # M5: Instagram, Facebook, TikTok.
+        if not done:
+            return "No accounts connected yet."
+        if all("failed" in d or "expired" in d for d in done):
+            raise RuntimeError("; ".join(done))
+        return "; ".join(done)
     return _run("collect", work)
+
+
+def backup() -> str:
+    def work(conn):
+        path = db.backup(conn, paths.backups_dir(), dt.date.today().isoformat())
+        return f"Backup saved: {path.name}"
+    return _run("backup", work)
 
 
 def check_alerts() -> str:
@@ -89,3 +129,6 @@ def weekly() -> str:
             notify.send_proposal(proposals.get(conn, pid))
         return f"report + {len(ids)} proposal(s), cost US${cost + cost2:.3f}"
     return _run("report", work)
+
+
+FUNCTIONS = {"collect": collect, "alerts": check_alerts, "report": weekly, "backup": backup}

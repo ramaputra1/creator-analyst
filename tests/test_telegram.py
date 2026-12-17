@@ -3,7 +3,7 @@ import datetime as dt
 
 import pytest
 
-from analyst import db, jobs, sample, telegram_bot
+from analyst import db, jobs, sample, settings, telegram_bot
 
 
 class Recorder(telegram_bot.Bot):
@@ -28,12 +28,48 @@ def msg(chat, text):
     return {"update_id": 1, "message": {"chat": {"id": chat}, "text": text}}
 
 
-def test_stranger_only_gets_chat_id():
+def test_stranger_gets_no_data():
     bot = Recorder("111")
     asyncio.run(bot.handle(None, msg(999, "/summary")))
     _method, payload = bot.sent[-1]
-    assert payload["chat_id"] == "999" and "999" in payload["text"]
+    assert payload["chat_id"] == "999" and "private" in payload["text"]
     assert "Views" not in payload["text"]
+
+
+def test_pairing_code_makes_sender_the_owner(sample_db):
+    bot = Recorder("")
+    code, seconds = telegram_bot.new_pairing_code()
+    assert len(code) == 6 and seconds == 600 and telegram_bot.pairing_active()
+    asyncio.run(bot.handle(None, msg(555, code)))
+    assert bot.owner == "555" and not telegram_bot.pairing_active()
+    assert "Paired" in bot.sent[-1][1]["text"]
+    conn = db.connect(sample_db)
+    assert settings.get(conn, "telegram.chat_id") == "555"
+    assert conn.execute("SELECT status FROM accounts WHERE platform='telegram'").fetchone()["status"] == "connected"
+    # The code works once.
+    asyncio.run(Recorder("555").handle(None, msg(777, code)))
+    assert settings.get(conn, "telegram.chat_id") == "555"
+
+
+def test_wrong_pairing_guesses_use_up_the_code():
+    bot = Recorder("")
+    code, _ = telegram_bot.new_pairing_code()
+    wrong = f"{(int(code) + 1) % 1_000_000:06d}"
+    for _ in range(telegram_bot.PAIRING_MAX_TRIES):
+        asyncio.run(bot.handle(None, msg(666, wrong)))
+    assert not telegram_bot.pairing_active()
+    asyncio.run(bot.handle(None, msg(666, code)))
+    assert bot.owner == ""
+
+
+def test_cost_pause_resume(sample_db):
+    bot = Recorder("111")
+    asyncio.run(bot.handle(None, msg(111, "/cost")))
+    assert "AI cost in" in bot.sent[-1][1]["text"] and "budget" in bot.sent[-1][1]["text"]
+    asyncio.run(bot.handle(None, msg(111, "/pause")))
+    assert settings.get(db.connect(sample_db), "schedule.paused") is True
+    asyncio.run(bot.handle(None, msg(111, "/resume")))
+    assert settings.get(db.connect(sample_db), "schedule.paused") is False
 
 
 def test_owner_gets_summary():

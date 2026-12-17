@@ -52,20 +52,24 @@ The app is ad-hoc signed, not notarized: the first time, open it with right-clic
 in System Settings > Privacy & Security). For development, `ANALYST_BACKEND_CMD="python -m analyst"
 npm run tauri dev` runs the engine from source (see AGENTS.md).
 
-## Keys and accounts (until the Settings page in M3)
+## Keys and accounts
 
-Secrets live in the system keychain (macOS Keychain, Windows Credential Manager), never in files:
+On first start the app opens a Welcome wizard: Claude API key, YouTube, Telegram (optional), and a
+first data collection. Everything can be changed later in **Settings**; how to get each key is in
+[docs/SETUP-API.md](docs/SETUP-API.md). Secrets live in the system keychain (macOS Keychain, Windows
+Credential Manager), never in files. Schedule, time zone, goals, and the channel profile are stored
+in the database.
+
+The terminal works too:
 
 ```bash
 python -m analyst secret-set anthropic_api_key       # typed, not echoed
-python -m analyst secret-set telegram_bot_token
 python -m analyst youtube-login client_secret.json --write
 python -m analyst secret-status                      # which secrets are set, never the values
 ```
 
 For dev without the keychain, `ANALYST_SECRETS=env` reads `ANALYST_SECRET_<NAME>` variables instead
-(see `.env.example`). The Telegram chat id is still the `TELEGRAM_CHAT_ID` variable until pairing (M3.5).
-Settings from an old `config.yaml` are imported once into the database on first start.
+(see `.env.example`). Settings from an old `config.yaml` are imported once into the database on first start.
 
 ## Whop campaigns
 
@@ -84,9 +88,12 @@ analyst/
   paths.py               data, log, backup, and static folders
   settings.py            non-secret settings (settings table)
   secrets.py             keychain access (keyring, memory, env backends)
+  accounts.py            connection status per platform (accounts table)
+  schedule.py            scheduler from settings, catch-up, pause
+  oauth/google.py        YouTube login in the browser (loopback + PKCE)
   logs.py                logging to stderr + logs/backend.log, tokens masked
   telegram_bot.py        two-way Telegram bot
-  jobs.py                jobs: collect, alerts, report + proposals
+  jobs.py                jobs: collect, alerts, report + proposals, backup
   collectors/youtube.py  YouTube Data API + Analytics API (+ metadata changes after approval)
   metrics.py             every number is computed here
   report.py, chat.py     report and Q&A prompts
@@ -102,7 +109,8 @@ web/                     React UI (Vite + Tailwind + Recharts)
 - Analytics data lags 2–3 days; the week is counted back from the last date that has data.
 - Counted watch hours include Shorts. YPP only counts public long-form videos.
 - Videos ≤ 3 minutes are treated as Shorts (an estimate based on duration).
-- Impressions and thumbnail CTR are only available through the Reporting API; coming later.
+- Impressions and thumbnail CTR are only available through the Reporting API. Connecting YouTube
+  creates the reach report jobs; Google needs about two days to produce the first files (used in M8).
 
 ## Old server mode (not maintained)
 

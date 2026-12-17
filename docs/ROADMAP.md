@@ -99,16 +99,16 @@ logging back into the Mac starts the app in the tray.
 
 ## M3. Settings + real YouTube
 
-- [ ] M3.1 Endpoints `/api/settings`, `/api/secrets`, `/api/connections`.
-- [ ] M3.2 New Settings page (BLUEPRINT 12.1), sections AI, YouTube account, Telegram, Schedule,
+- [x] M3.1 Endpoints `/api/settings`, `/api/secrets`, `/api/connections`.
+- [x] M3.2 New Settings page (BLUEPRINT 12.1), sections AI, YouTube account, Telegram, Schedule,
   Goals, Profile, App.
-- [ ] M3.3 `analyst/oauth/google.py`: upload the client JSON, loopback login with PKCE, separate read
+- [x] M3.3 `analyst/oauth/google.py`: upload the client JSON, loopback login with PKCE, separate read
   and write permissions.
-- [ ] M3.4 The YouTube collector reads tokens from the keychain; connection status in `accounts`.
-- [ ] M3.5 Telegram: token from the keychain, 6-digit pairing code, `/cost`, `/pause`, `/resume`.
-- [ ] M3.6 Scheduler from settings + catch-up + `backup` job. Optional "collect on open" setting.
-- [ ] M3.7 Welcome wizard.
-- [ ] M3.8 Create a YouTube Reporting API job for reach reports (the data is used in M8).
+- [x] M3.4 The YouTube collector reads tokens from the keychain; connection status in `accounts`.
+- [x] M3.5 Telegram: token from the keychain, 6-digit pairing code, `/cost`, `/pause`, `/resume`.
+- [x] M3.6 Scheduler from settings + catch-up + `backup` job. Optional "collect on open" setting.
+- [x] M3.7 Welcome wizard.
+- [x] M3.8 Create a YouTube Reporting API job for reach reports (the data is used in M8).
 
 Done when: from a clean install (delete the data folder), Rama connects YouTube and Telegram from
 inside the app only, presses Collect data, and sees real channel data. No `.env` file.

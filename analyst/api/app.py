@@ -7,68 +7,63 @@ import contextlib
 import logging
 import os
 
-from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from apscheduler.triggers.cron import CronTrigger
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from analyst import db, jobs, paths, security, settings, telegram_bot
-from analyst.api import campaigns, chat, data, proposals, reports, system
+from analyst import db, jobs, paths, schedule, security, telegram_bot
+from analyst.api import (
+    campaigns,
+    chat,
+    connections,
+    data,
+    oauth,
+    proposals,
+    reports,
+    system,
+)
+from analyst.api import settings as settings_api
 
 log = logging.getLogger(__name__)
 
 
-def _timezone() -> str:
-    # Moves to the general.timezone setting in M3.6.
-    return os.environ.get("ANALYST_TZ", "Asia/Jakarta")
+class BotRunner:
+    """The Telegram bot task. Restarted when the bot token changes. Call from the event loop."""
 
+    def __init__(self) -> None:
+        self.task: asyncio.Task | None = None
+        self.bot: telegram_bot.Bot | None = None
 
-def _start_scheduler(app: FastAPI) -> None:
-    tz = app.state.timezone
-    scheduler = AsyncIOScheduler(timezone=tz)
-    scheduler.add_job(jobs.collect, CronTrigger(hour=6, minute=0, timezone=tz), id="collect", replace_existing=True)
-    scheduler.add_job(jobs.check_alerts, CronTrigger(hour=6, minute=30, timezone=tz), id="alerts", replace_existing=True)
-    scheduler.add_job(jobs.weekly, CronTrigger(day_of_week="mon", hour=7, minute=0, timezone=tz), id="report",
-                      replace_existing=True)
-    conn = db.connect(jobs.DB_PATH)
-    try:
-        paused = settings.get(conn, "schedule.paused")
-    finally:
-        conn.close()
-    scheduler.start(paused=paused)
-    app.state.scheduler = scheduler
+    def start(self) -> None:
+        self.stop()
+        self.bot = telegram_bot.from_secrets()
+        if self.bot:
+            self.task = asyncio.get_running_loop().create_task(self.bot.run())
 
+    def stop(self) -> None:
+        if self.task:
+            self.task.cancel()
+        self.task, self.bot = None, None
 
-def set_paused(app: FastAPI, paused: bool) -> None:
-    """Pause or resume every schedule (tray menu). Safe to call from another thread."""
-    conn = db.connect(jobs.DB_PATH)
-    try:
-        settings.set(conn, "schedule.paused", paused)
-    finally:
-        conn.close()
-    scheduler = app.state.scheduler
-    if scheduler and scheduler.running:
-        if paused:
-            scheduler.pause()
-        else:
-            scheduler.resume()
-    log.info("Schedule %s.", "paused" if paused else "resumed")
+    @property
+    def running(self) -> bool:
+        return bool(self.task and not self.task.done())
 
 
 @contextlib.asynccontextmanager
 async def lifespan(app: FastAPI):
     db.connect(jobs.DB_PATH).close()  # run migrations before the first request
     if os.environ.get("ANALYST_SCHEDULER", "1") == "1":
-        _start_scheduler(app)
-    bot = telegram_bot.from_secrets()
-    bot_task = asyncio.create_task(bot.run()) if bot else None
-    app.state.bot_running = bot_task is not None
+        app.state.schedule = schedule.Schedule()
+        app.state.schedule.start()
+        schedule.ACTIVE = app.state.schedule
+    app.state.bot.start()
     yield
-    if bot_task:
-        bot_task.cancel()
-    if app.state.scheduler and app.state.scheduler.running:
-        app.state.scheduler.shutdown(wait=False)
+    app.state.bot.stop()
+    if app.state.schedule:
+        app.state.schedule.shutdown()
+        if schedule.ACTIVE is app.state.schedule:
+            schedule.ACTIVE = None
 
 
 def _mount_spa(app: FastAPI) -> None:
@@ -96,13 +91,13 @@ def create_app(port: int | None = None, launch_token: str | None = None, dev: bo
     app = FastAPI(title="Social Analyst", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.guard = security.Guard(port=port, launch_token=launch_token,
                                      dev=security.dev_mode() if dev is None else dev)
-    app.state.scheduler = None
-    app.state.bot_running = False
-    app.state.timezone = _timezone()
+    app.state.schedule = None
+    app.state.bot = BotRunner()
     app.middleware("http")(security.guard_middleware)
     app.include_router(security.router)
     app.include_router(system.public)
-    for module in (data, reports, proposals, chat, campaigns, system):
+    app.include_router(oauth.router)
+    for module in (data, reports, proposals, chat, campaigns, system, settings_api, connections):
         app.include_router(module.router)
     _mount_spa(app)
     return app

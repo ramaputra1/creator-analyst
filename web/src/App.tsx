@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { BrowserRouter, NavLink, Route, Routes } from "react-router-dom";
-import { api, ApiError } from "./api";
+import { api, ApiError, type SettingsValues } from "./api";
 import { ErrorNote } from "./components/ui";
 import Overview from "./pages/Overview";
 import Content from "./pages/Content";
@@ -9,6 +9,7 @@ import Proposals from "./pages/Proposals";
 import Ask from "./pages/Ask";
 import WhopPage from "./pages/Whop";
 import Settings from "./pages/Settings";
+import Welcome from "./pages/Welcome";
 
 const NAV = [
   { to: "/", label: "Overview" },
@@ -77,11 +78,11 @@ function Shell() {
 }
 
 export default function App() {
-  const [state, setState] = useState<"checking" | "in" | "signed_out" | "error">("checking");
+  const [state, setState] = useState<"checking" | "welcome" | "in" | "signed_out" | "error">("checking");
   const [error, setError] = useState("");
   const check = () =>
-    api("/status")
-      .then(() => setState("in"))
+    api<SettingsValues>("/settings")
+      .then((s) => setState(s["general.welcome_done"] ? "in" : "welcome"))
       .catch((e: ApiError) => {
         if (e.status === 401) setState("signed_out");
         else {
@@ -98,6 +99,7 @@ export default function App() {
   if (state === "checking") return null;
   if (state === "error") return <div className="p-8"><ErrorNote message={error} /></div>;
   if (state === "signed_out") return <SignedOut />;
+  if (state === "welcome") return <Welcome onDone={() => setState("in")} />;
   return (
     <BrowserRouter>
       <Shell />

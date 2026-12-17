@@ -107,6 +107,9 @@ cd desktop/src-tauri && cargo clippy --all-targets -- -D warnings && cargo test
 | `analyst/paths.py` | Data, log, backup, static folders (`ANALYST_DATA_DIR`) |
 | `analyst/db.py` | SQLite schema, versioned migrations (`PRAGMA user_version`), `connect()`, `upsert()`, `upsert_post()` |
 | `analyst/settings.py` | Non-secret settings in the `settings` table, one-time `config.yaml` import |
+| `analyst/accounts.py` | Connection status per platform (`accounts` table) |
+| `analyst/schedule.py` | APScheduler from settings, catch-up after sleep, pause; `schedule.ACTIVE` |
+| `analyst/oauth/google.py` | YouTube login: client JSON from the keychain, loopback redirect, PKCE |
 | `analyst/secrets.py` | Keychain access: `keyring`, `memory`, `env` backends |
 | `analyst/logs.py` | Logging to stderr + `logs/backend.log`, token masking |
 | `analyst/control.py` | `ANALYST_READY`/`ANALYST_CMD` lines, stdin commands, parent watchdog |
@@ -116,11 +119,11 @@ cd desktop/src-tauri && cargo clippy --all-targets -- -D warnings && cargo test
 | `analyst/ai.py` | Claude calls (moves to `analyst/ai/` in M4) |
 | `analyst/report.py`, `proposals.py`, `chat.py` | Report, proposal, and Q&A prompts |
 | `analyst/alerts.py` | Alert rules without AI |
-| `analyst/jobs.py` | Scheduled jobs and the no-double-run lock |
+| `analyst/jobs.py` | Job functions (collect, alerts, report, backup) and the no-double-run lock |
 | `analyst/notify.py`, `telegram_bot.py` | Telegram |
-| `analyst/api/` | `create_app()` + scheduler + SPA (`app.py`), `deps.py`, one router per area |
+| `analyst/api/` | `create_app()` + lifespan + SPA (`app.py`), `deps.py`, one router per area (`settings.py`, `connections.py`, `oauth.py`, ...) |
 | `analyst/cli.py`, `__main__.py` | `python -m analyst serve`, `collect`, `report`, `sample`, `secret-set`, and more |
-| `web/src/` | React UI: `App.tsx`, `api.ts`, `pages/*`, `components/*` |
+| `web/src/` | React UI: `App.tsx` (Welcome on first run), `api.ts`, `pages/*`, `components/*` (`connect.tsx`: YouTube and Telegram widgets) |
 | `desktop/src-tauri/src/` | Tauri shell: `lib.rs` (window, close-to-tray, autostart), `sidecar.rs` (engine process, READY, stop), `tray.rs`, `shell_state.rs` |
 | `desktop/splash/` | Local "Starting…" page; shows engine errors with Restart and Open log folder |
 | `packaging/` | PyInstaller spec, `build_sidecar.py`, `smoke_test.py` |

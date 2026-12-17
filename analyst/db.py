@@ -314,6 +314,20 @@ def connect(path: Path | str | None = None) -> sqlite3.Connection:
     return conn
 
 
+def backup(conn: sqlite3.Connection, folder: Path, today: str, keep: int = 14) -> Path:
+    """Copy the live DB to folder/analyst-<today>.db with the SQLite backup API, keep the newest `keep`."""
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / f"analyst-{today}.db"
+    dest = sqlite3.connect(target)
+    try:
+        conn.backup(dest)
+    finally:
+        dest.close()
+    for old in sorted(folder.glob("analyst-*.db"))[:-keep]:
+        old.unlink()
+    return target
+
+
 def now() -> str:
     import datetime as dt
     return dt.datetime.now(dt.UTC).isoformat(timespec="seconds")
