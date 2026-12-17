@@ -1,7 +1,10 @@
-"""App commands. Run from the repo folder:  python -m analyst.cli <command>
+"""App commands:  python -m analyst <command>
 
-  serve                Run the web app + Telegram bot + scheduler
-  youtube-login FILE   Grant YouTube access once, print the refresh token (--write for the Proposals feature)
+  serve                Run the engine: local API + web UI + Telegram bot + scheduler
+                       (--port 0 picks a free port; --stdin-watch reads commands from the shell)
+  youtube-login FILE   Grant YouTube access once, save it in the keychain (--write for the Proposals feature)
+  secret-set NAME      Save a secret (API key, bot token) in the keychain; the value is typed, not echoed
+  secret-status        Show which secrets are set (never the values)
   collect              Fetch data from every configured platform
   alerts               Check daily alerts and send any that fire
   report [--dry-run]   Write the weekly report with Claude and send it
@@ -16,35 +19,106 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import logging
 import os
-from pathlib import Path
+import socket
+import sys
 
-import yaml
+from analyst import alerts, db, logs, metrics, notify, paths, settings
 
-from analyst import alerts, db, metrics, notify
+log = logging.getLogger("analyst")
 
-ROOT = Path(__file__).resolve().parent.parent
+HOST = "127.0.0.1"  # the engine never listens on another interface (AGENTS.md hard rule 5)
 
 
-def load_config(path: str | None) -> dict:
-    for candidate in [path, ROOT / "config.yaml", ROOT / "config.example.yaml"]:
-        if candidate and Path(candidate).exists():
-            return yaml.safe_load(Path(candidate).read_text()) or {}
-    return {}
+def _listen(port: int) -> socket.socket:
+    """Bind the socket ourselves, so port 0 gives a free port we can announce before uvicorn starts."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    if os.name != "nt":  # on Windows SO_REUSEADDR would let another process share the port
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind((HOST, port))
+    sock.listen(128)
+    return sock
+
+
+def serve(db_path: str, port: int, stdin_watch: bool) -> None:
+    import secrets as pysecrets
+
+    import uvicorn
+
+    from analyst import control, jobs
+    from analyst.api.app import create_app, set_paused
+
+    jobs.DB_PATH = db_path
+    conn = db.connect(db_path)  # migrations run here, before READY
+    settings.import_legacy_config(conn)
+    conn.close()
+
+    token = os.environ.get("ANALYST_LAUNCH_TOKEN") or pysecrets.token_hex(32)
+    sock = _listen(port)
+    port = sock.getsockname()[1]
+    app = create_app(port=port, launch_token=token)
+    server = uvicorn.Server(uvicorn.Config(app, log_config=None, timeout_graceful_shutdown=3))
+
+    def shutdown() -> None:
+        server.should_exit = True
+
+    def run(job: str) -> None:
+        if job in jobs.JOBS:
+            jobs.start(job)
+        else:
+            log.warning("Unknown job from the shell: %s", job[:40])
+
+    if stdin_watch:
+        control.watch_stdin({"shutdown": shutdown, "run": run,
+                             "pause": lambda: set_paused(app, True), "resume": lambda: set_paused(app, False)})
+    parent = os.environ.get("ANALYST_PARENT_PID", "")
+    if parent.isdigit():
+        control.watch_parent(int(parent), shutdown)
+
+    control.announce_ready(port)
+    if not os.environ.get("ANALYST_LAUNCH_TOKEN"):
+        # Started by hand, not by the shell. Written to the terminal only, never to the log file.
+        sys.stderr.write(f"\nOpen Social Analyst: http://{HOST}:{port}/auth/launch?token={token}\n\n")
+        sys.stderr.flush()
+    log.info("Engine listening on %s:%s", HOST, port)
+    server.run(sockets=[sock])
+    log.info("Engine stopped.")
+
+
+def _secret_names() -> tuple[str, ...]:
+    from analyst import secrets
+    return tuple(n for n in secrets.NAMES if n != "cookie_secret")
+
+
+def _secret_command(args: argparse.Namespace) -> None:
+    from analyst import secrets
+    if args.cmd == "secret-status":
+        for name, st in secrets.status().items():
+            print(f"{name:24} {'set ' + (st['hint'] or '') if st['set'] else '-'}")
+        return
+    import getpass
+    value = getpass.getpass(f"{args.name}: ").strip()
+    if not value:
+        raise SystemExit("Nothing entered, nothing saved.")
+    secrets.set_secret(args.name, value)
+    print(f"{args.name} saved ({secrets.backend()} backend).")
 
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="analyst", description="AI social media analytics analyst")
-    ap.add_argument("--db", default=os.environ.get("ANALYST_DB", str(db.DEFAULT_DB)))
-    ap.add_argument("--config", default=None)
+    ap.add_argument("--db", default=None, help="database file (default: analyst.db in the data folder)")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("serve")
-    p.add_argument("--host", default="0.0.0.0")
-    p.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8000")))
+    p.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8000")), help="0 = any free port")
+    p.add_argument("--stdin-watch", action="store_true", help="read shutdown/run/pause/resume from stdin")
     p = sub.add_parser("youtube-login")
     p.add_argument("client_secret_file")
     p.add_argument("--write", action="store_true", help="add permission to change title/description/tags")
+    p = sub.add_parser("secret-set")
+    p.add_argument("name", choices=_secret_names())
+    sub.add_parser("secret-status")
     sub.add_parser("collect")
     sub.add_parser("alerts")
     p = sub.add_parser("report")
@@ -64,7 +138,10 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("sample")
 
     args = ap.parse_args(argv)
-    config = load_config(args.config)
+    logs.setup(to_file=args.cmd == "serve")
+    if args.db:
+        os.environ["ANALYST_DB"] = args.db
+    db_path = str(paths.db_path())
 
     if args.cmd == "youtube-login":
         from analyst.collectors import youtube
@@ -72,27 +149,32 @@ def main(argv: list[str] | None = None) -> None:
         return
 
     if args.cmd == "serve":
-        import uvicorn
-        os.environ["ANALYST_DB"] = args.db
-        uvicorn.run("analyst.web:app", host=args.host, port=args.port)
+        serve(db_path, args.port, args.stdin_watch)
+        return
+
+    if args.cmd in ("secret-set", "secret-status"):
+        _secret_command(args)
         return
 
     if args.cmd == "sample":
-        path = ROOT / "data" / "sample.db"
-        path.unlink(missing_ok=True)
+        path = paths.sample_db_path()
+        for suffix in ("", "-wal", "-shm"):
+            path.with_name(path.name + suffix).unlink(missing_ok=True)
         from analyst import sample
         sample.generate(db.connect(path))
-        print(f"Sample data created: {path}\nTry: python -m analyst.cli --db {path} report --dry-run")
+        print(f"Sample data created: {path}\nTry: python -m analyst --db {path} report --dry-run")
         return
 
-    conn = db.connect(args.db)
+    conn = db.connect(db_path)
+    settings.import_legacy_config(conn)
+    config = settings.all(conn)
 
     if args.cmd == "collect":
-        if os.environ.get("YT_REFRESH_TOKEN"):
-            from analyst.collectors import youtube
+        from analyst.collectors import youtube
+        if youtube.connected():
             print("YouTube:", youtube.YouTubeCollector(conn).collect())
         else:
-            print("YouTube skipped: YT_REFRESH_TOKEN is not set.")
+            print("YouTube skipped: not connected. Run: python -m analyst youtube-login client_secret.json")
         # Phases 2-3: Instagram, Facebook, TikTok go here.
 
     elif args.cmd == "alerts":

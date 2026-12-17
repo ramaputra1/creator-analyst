@@ -70,33 +70,86 @@ def test_manual_note_not_executed(conn):
     assert p["status"] == "approved"
 
 
+ORIGIN = "http://127.0.0.1:8000"
+LAUNCH = "a" * 64
+
+
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     path = tmp_path / "app.db"
     sample.generate(db.connect(path), today=dt.date.today())
-    monkeypatch.setenv("ANALYST_DB", str(path))
-    monkeypatch.setenv("APP_PASSWORD", "secret")
     monkeypatch.setenv("ANALYST_SCHEDULER", "0")
-    monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
-    import importlib
-
-    from analyst import jobs, web
-    importlib.reload(jobs)
-    importlib.reload(web)
+    from analyst import jobs
+    monkeypatch.setattr(jobs, "DB_PATH", str(path))
     from fastapi.testclient import TestClient
-    with TestClient(web.app) as c:
+
+    from analyst.api.app import create_app
+    with TestClient(create_app(port=8000, launch_token=LAUNCH), base_url=ORIGIN, headers={"Origin": ORIGIN}) as c:
         yield c
 
 
-def test_login_required(client):
+def launch(client):
+    r = client.get(f"/auth/launch?token={LAUNCH}", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/"
+    return r
+
+
+def test_session_required(client):
     assert client.get("/api/summary").status_code == 401
-    assert client.post("/api/login", json={"password": "wrong"}).status_code == 401
-    assert client.post("/api/login", json={"password": "secret"}).status_code == 200
+    assert client.get("/api/health").status_code == 200  # the only /api route without a cookie
+    launch(client)
     assert client.get("/api/summary").status_code == 200
 
 
+def test_launch_cookie_flags(client):
+    cookie = launch(client).headers["set-cookie"].lower()
+    assert "httponly" in cookie and "samesite=strict" in cookie and "path=/" in cookie
+
+
+def test_bad_launch_token(client):
+    assert client.get("/auth/launch?token=wrong", follow_redirects=False).status_code == 403
+    assert client.get("/auth/launch", follow_redirects=False).status_code == 403
+    assert client.get("/api/summary").status_code == 401
+
+
+def test_foreign_host_rejected(client):
+    launch(client)
+    for host in ("evil.example:8000", "127.0.0.1:9999", "127.0.0.1", "192.168.1.5:8000"):
+        assert client.get("/api/summary", headers={"Host": host}).status_code == 403, host
+    assert client.get("/api/health", headers={"Host": "evil.example:8000"}).status_code == 403
+    assert client.get("/", headers={"Host": "evil.example:8000"}).status_code == 403
+    assert client.get("/api/summary", headers={"Host": "localhost:8000"}).status_code == 200
+
+
+def test_foreign_origin_rejected(client):
+    launch(client)
+    body = {"campaign_id": "X", "name": "Test", "cpm_usd": 2}
+    for origin in ("http://evil.example", "http://127.0.0.1:9999", "https://127.0.0.1:8000", "null"):
+        assert client.post("/api/campaigns", json=body, headers={"Origin": origin}).status_code == 403, origin
+    no_origin = {k: v for k, v in client.headers.items() if k.lower() != "origin"}
+    client.headers = no_origin
+    assert client.post("/api/campaigns", json=body).status_code == 403
+    assert client.post("/api/campaigns", json=body, headers={"Origin": ORIGIN}).status_code == 200
+
+
+def test_dev_mode_skips_cookie_but_not_host(tmp_path, monkeypatch):
+    path = tmp_path / "dev.db"
+    sample.generate(db.connect(path), today=dt.date.today())
+    monkeypatch.setenv("ANALYST_SCHEDULER", "0")
+    from analyst import jobs
+    monkeypatch.setattr(jobs, "DB_PATH", str(path))
+    from fastapi.testclient import TestClient
+
+    from analyst.api.app import create_app
+    with TestClient(create_app(port=8000, dev=True), base_url="http://localhost:5173") as c:
+        assert c.get("/api/summary").status_code == 200  # Vite dev server port
+        assert c.get("/api/summary", headers={"Host": "evil.example:5173"}).status_code == 403
+        assert c.post("/api/campaigns", json={"campaign_id": "X", "name": "T", "cpm_usd": 2},
+                      headers={"Origin": "http://localhost:5173"}).status_code == 200
+
+
 def test_api_endpoints(client):
-    client.post("/api/login", json={"password": "secret"})
+    launch(client)
     assert len(client.get("/api/posts").json()) == 44
     assert client.get("/api/daily?days=30").json()
     assert client.get("/api/reports").json()[0]["markdown"].startswith("## Summary")
@@ -110,3 +163,9 @@ def test_api_endpoints(client):
     st = client.get("/api/status").json()
     assert st["connections"]["youtube"] is False
     assert client.post("/api/jobs/delete").status_code == 404
+    health = client.get("/api/health").json()
+    assert health["ok"] is True and health["version"] and health["scheduler"] is False
+
+
+def test_old_login_removed(client):
+    assert client.post("/api/login", json={"password": "x"}).status_code in (404, 405)

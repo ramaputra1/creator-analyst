@@ -57,8 +57,8 @@ def account_summary(conn: sqlite3.Connection, platform: str, account: str, today
         hours_365 = sum(r["watch_minutes"] or 0 for r in year) / 60
         recent28 = [r for r in with_data if _d(r["date"]) > last - dt.timedelta(days=28)]
         hours_per_day = sum(r["watch_minutes"] or 0 for r in recent28) / 60 / max(len(recent28), 1)
-        target_h = targets.get("youtube_watch_hours_12_months", 4000)
-        target_s = targets.get("youtube_subscribers", 1000)
+        target_h = targets.get("yt_watch_hours_12m", 4000)
+        target_s = targets.get("yt_subscribers", 1000)
         subs = out["followers"] or 0
         subs_per_day = sum((r["subs_gained"] or 0) - (r["subs_lost"] or 0) for r in recent28) / max(len(recent28), 1)
         out["monetization_progress"] = {

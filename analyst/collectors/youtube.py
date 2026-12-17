@@ -1,14 +1,14 @@
 """YouTube collector: Data API v3 (video list) + Analytics API v2 (metrics).
 
-Credentials are read from environment variables:
-    YT_CLIENT_ID, YT_CLIENT_SECRET, YT_REFRESH_TOKEN
-Create the refresh token once with:  python -m analyst.cli youtube-login client_secret.json
+Credentials come from the keychain (secrets.py): google_oauth_client (the OAuth client JSON) and
+youtube_refresh_token. Save both once with:  python -m analyst youtube-login client_secret.json
 """
 
 from __future__ import annotations
 
 import datetime as dt
-import os
+import json
+import logging
 import re
 import sqlite3
 
@@ -16,7 +16,9 @@ from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 
-from analyst import db
+from analyst import db, secrets
+
+log = logging.getLogger(__name__)
 
 SCOPES = [
     "https://www.googleapis.com/auth/youtube.readonly",
@@ -29,31 +31,54 @@ SHORTS_MAX_SEC = 180  # estimate: Shorts are at most 3 minutes
 RETENTION_VIDEOS = 5  # retention curves for the N latest long videos
 
 
-def credentials_from_env() -> Credentials:
-    missing = [k for k in ("YT_CLIENT_ID", "YT_CLIENT_SECRET", "YT_REFRESH_TOKEN") if not os.environ.get(k)]
-    if missing:
-        raise SystemExit(f"Environment variables not set: {', '.join(missing)}")
+def connected() -> bool:
+    return bool(secrets.get_secret("youtube_refresh_token") and secrets.get_secret("google_oauth_client"))
+
+
+def _client_ids(client_json: str) -> tuple[str, str]:
+    """client_id and client_secret from a Google OAuth client JSON (type Desktop or Web)."""
+    data = json.loads(client_json)
+    section = data.get("installed") or data.get("web") or {}
+    if not section.get("client_id") or not section.get("client_secret"):
+        raise RuntimeError("The Google OAuth client JSON has no client_id or client_secret.")
+    return section["client_id"], section["client_secret"]
+
+
+def stored_credentials() -> Credentials:
+    refresh_token = secrets.get_secret("youtube_refresh_token")
+    client_json = secrets.get_secret("google_oauth_client")
+    if not refresh_token or not client_json:
+        raise RuntimeError("YouTube is not connected. Run: python -m analyst youtube-login client_secret.json")
+    client_id, client_secret = _client_ids(client_json)
     return Credentials(
         token=None,
-        refresh_token=os.environ["YT_REFRESH_TOKEN"],
-        client_id=os.environ["YT_CLIENT_ID"],
-        client_secret=os.environ["YT_CLIENT_SECRET"],
+        refresh_token=refresh_token,
+        client_id=client_id,
+        client_secret=client_secret,
         token_uri="https://oauth2.googleapis.com/token",
         scopes=None,  # use whatever permissions were granted at login
     )
 
 
 def login(client_secret_file: str, write: bool = False) -> None:
-    """Open the browser once to grant permission, then print the refresh token.
+    """Open the browser once to grant permission, then save the client JSON and refresh token in the keychain.
 
-    write=True adds permission to change video metadata (for the Proposals feature)."""
+    write=True adds permission to change video metadata (for the Proposals feature).
+    Replaced by the in-app login (oauth/google.py) in M3.3."""
+    from pathlib import Path
+
     from google_auth_oauthlib.flow import InstalledAppFlow
 
+    client_json = Path(client_secret_file).read_text(encoding="utf-8")
+    _client_ids(client_json)  # fail early on a wrong file
     scopes = SCOPES + ([WRITE_SCOPE] if write else [])
     flow = InstalledAppFlow.from_client_secrets_file(client_secret_file, scopes)
     creds = flow.run_local_server(port=0, access_type="offline", prompt="consent")
-    print("Save this value as the YT_REFRESH_TOKEN secret:\n")
-    print(creds.refresh_token)
+    if not creds.refresh_token:
+        raise RuntimeError("Google did not return a refresh token. Remove the app's access in your Google account and try again.")
+    secrets.set_secret("google_oauth_client", client_json)
+    secrets.set_secret("youtube_refresh_token", creds.refresh_token)
+    log.info("YouTube connected; credentials saved in the keychain.")
 
 
 def parse_iso_duration(value: str) -> int:
@@ -73,7 +98,7 @@ def _rows(resp: dict) -> list[dict]:
 class YouTubeCollector:
     def __init__(self, conn: sqlite3.Connection, creds: Credentials | None = None, today: dt.date | None = None):
         self.conn = conn
-        creds = creds or credentials_from_env()
+        creds = creds or stored_credentials()
         self.data = build("youtube", "v3", credentials=creds, cache_discovery=False)
         self.analytics = build("youtubeAnalytics", "v2", credentials=creds, cache_discovery=False)
         self.today = today or dt.date.today()
@@ -201,7 +226,7 @@ class YouTubeCollector:
 
 def apply_change(proposal: dict, creds: Credentials | None = None) -> str:
     """Change the title/description/tags of one video. Needs a login with write permission (youtube-login --write)."""
-    yt = build("youtube", "v3", credentials=creds or credentials_from_env(), cache_discovery=False)
+    yt = build("youtube", "v3", credentials=creds or stored_credentials(), cache_discovery=False)
     items = yt.videos().list(part="snippet", id=proposal["post_id"]).execute().get("items", [])
     if not items:
         raise RuntimeError("Video not found.")

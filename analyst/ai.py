@@ -8,6 +8,8 @@ from dataclasses import dataclass
 
 import anthropic
 
+from analyst import secrets
+
 MODEL = os.environ.get("ANALYST_MODEL", "claude-opus-5-5")
 PRICE_IN, PRICE_OUT = 4.0, 20.0  # US$ per 1 million tokens (Claude Opus 5.5)
 
@@ -20,13 +22,19 @@ class Result:
 
 
 def available() -> bool:
-    return bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")
-                or os.environ.get("ANTHROPIC_PROFILE"))
+    # The key in the keychain, or credentials the SDK finds by itself (env or the `ant auth login` profile).
+    return bool(secrets.get_secret("anthropic_api_key") or os.environ.get("ANTHROPIC_API_KEY")
+                or os.environ.get("ANTHROPIC_AUTH_TOKEN") or os.environ.get("ANTHROPIC_PROFILE"))
+
+
+def _client() -> anthropic.Anthropic:
+    key = secrets.get_secret("anthropic_api_key")
+    return anthropic.Anthropic(api_key=key) if key else anthropic.Anthropic()
 
 
 def call(system: str, messages: list[dict], *, effort: str = "high", max_tokens: int = 32000,
          schema: dict | None = None, client: anthropic.Anthropic | None = None) -> Result:
-    client = client or anthropic.Anthropic()  # ANTHROPIC_API_KEY or the `ant auth login` profile
+    client = client or _client()
     output_config: dict = {"effort": effort}
     if schema:
         output_config["format"] = {"type": "json_schema", "schema": schema}
