@@ -760,6 +760,22 @@ Rust plugins (`Cargo.toml`): `tauri` (`tray-icon` feature), `tauri-plugin-shell`
 The `main` window only loads the local splash and then the engine's page at `http://127.0.0.1`. That
 page does not need Tauri IPC, so `capabilities/default.json` grants no permissions to remote URLs.
 
+As built in M2:
+
+- `app.withGlobalTauri: true` so the splash can call the two shell commands `restart_engine` and
+  `open_log_folder`. The splash's CSS and JS are separate files under a strict CSP (`default-src 'self'`).
+- Errors (engine missing, no READY within 30 seconds, engine exited) send the window back to the splash
+  with `?error=<message>`; the splash shows it with Restart and Open log folder (`<data>/logs`).
+- `shell-state.json` in the data folder remembers `first_run_done` (Start at login is turned on once,
+  in release builds only) and `close_hint_shown` (the first close shows a short in-page message
+  for 2.5 seconds, then hides the window).
+- Shell logs go through `tauri-plugin-log` to stdout and the OS log folder
+  (`~/Library/Logs/com.rama.socialanalyst/`); engine stderr lines are forwarded there too.
+- `tauri-build` copies the sidecar at build time, so a dev build needs at least a placeholder:
+  `python packaging/build_sidecar.py --placeholder`.
+- Dev builds only: `ANALYST_BACKEND_CMD` accepts quotes for paths with spaces, and `ANALYST_DATA_DIR`
+  overrides the data folder.
+
 ### 13.2 Sidecar lifecycle (`sidecar.rs`)
 
 ```rust
@@ -797,7 +813,7 @@ The engine's stdout is only for protocol lines. Every log goes to stderr and `lo
 
 | Direction | Line | Meaning |
 | --- | --- | --- |
-| Engine to shell | `ANALYST_READY {"port": 51234, "version": "0.2.0"}` | Ready, open the window |
+| Engine to shell | `ANALYST_READY {"port": 51234, "version": "0.2.0", "paused": false}` | Ready, open the window; `paused` sets the tray checkbox |
 | Engine to shell | `ANALYST_CMD {"cmd": "notify", "title": "...", "body": "..."}` | OS notification (M8) |
 | Shell to engine | `shutdown` | Exit cleanly |
 | Shell to engine | `run collect` | From the tray menu |
@@ -1002,7 +1018,7 @@ Three paths, done in order:
 
 ## 21. Open questions
 
-- Is Rama's Mac Apple Silicon or Intel?
+- ~~Is Rama's Mac Apple Silicon or Intel?~~ Apple Silicon (`aarch64-apple-darwin`).
 - Is there a Windows PC for testing the installer, or should a virtual machine be used?
 - TikTok: are views and likes enough (Display API), or are reach and watch time needed (API for Business)?
 - Has the Facebook Page been created?

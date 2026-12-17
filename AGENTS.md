@@ -53,9 +53,13 @@ python -m analyst secret-set anthropic_api_key           # secrets go to the key
 cd web && npm ci && npm run dev                          # http://localhost:5173, /api forwarded to :8000
 cd web && npm run build
 
-# Desktop (after M2)
-cd desktop && ANALYST_BACKEND_CMD="python -m analyst" npm run tauri dev
-python packaging/build_sidecar.py && cd desktop && npm run tauri build
+# Desktop (Rust via rustup; `cd desktop && npm ci` once)
+python packaging/build_sidecar.py --placeholder          # once: cargo needs a sidecar file, even in dev
+cd desktop && ANALYST_BACKEND_CMD="python -m analyst" npm run tauri dev       # engine from source (venv active)
+#   quote a path with spaces: ANALYST_BACKEND_CMD='"/path with space/.venv/bin/python" -m analyst'
+#   ANALYST_DATA_DIR=... picks the data folder in dev builds (default: the app data folder)
+python packaging/build_sidecar.py && python packaging/smoke_test.py && cd desktop && npm run tauri build
+cd desktop/src-tauri && cargo clippy --all-targets -- -D warnings && cargo test
 ```
 
 ## Hard rules
@@ -117,4 +121,7 @@ python packaging/build_sidecar.py && cd desktop && npm run tauri build
 | `analyst/api/` | `create_app()` + scheduler + SPA (`app.py`), `deps.py`, one router per area |
 | `analyst/cli.py`, `__main__.py` | `python -m analyst serve`, `collect`, `report`, `sample`, `secret-set`, and more |
 | `web/src/` | React UI: `App.tsx`, `api.ts`, `pages/*`, `components/*` |
+| `desktop/src-tauri/src/` | Tauri shell: `lib.rs` (window, close-to-tray, autostart), `sidecar.rs` (engine process, READY, stop), `tray.rs`, `shell_state.rs` |
+| `desktop/splash/` | Local "Starting…" page; shows engine errors with Restart and Open log folder |
+| `packaging/` | PyInstaller spec, `build_sidecar.py`, `smoke_test.py` |
 | `tests/` | pytest; `conftest.py` forces the `memory` secrets backend and a temp data folder |

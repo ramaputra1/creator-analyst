@@ -81,16 +81,16 @@ stdin stops the process, and every test is green.
 
 ## M2. Tauri shell
 
-- [ ] M2.1 Install the Tauri prerequisites: stable Rust, Node 22, Xcode Command Line Tools (Mac) or
+- [x] M2.1 Install the Tauri prerequisites: stable Rust, Node 22, Xcode Command Line Tools (Mac) or
   Microsoft C++ Build Tools + WebView2 (Windows).
-- [ ] M2.2 Create a Tauri 2 project in `desktop/` with the splash `desktop/splash/index.html` and the
+- [x] M2.2 Create a Tauri 2 project in `desktop/` with the splash `desktop/splash/index.html` and the
   BLUEPRINT 13.1 configuration.
-- [ ] M2.3 `sidecar.rs`: spawn the engine, read READY, `navigate()` to the engine, handle crashes. Dev mode
+- [x] M2.3 `sidecar.rs`: spawn the engine, read READY, `navigate()` to the engine, handle crashes. Dev mode
   with `ANALYST_BACKEND_CMD`.
-- [ ] M2.4 `tray.rs`: Open, Collect data now, Pause schedule, Start at login, Quit.
-- [ ] M2.5 Closing the window = hide it; single instance; autostart with `--hidden` (on at
+- [x] M2.4 `tray.rs`: Open, Collect data now, Pause schedule, Start at login, Quit.
+- [x] M2.5 Closing the window = hide it; single instance; autostart with `--hidden` (on at
   first run).
-- [ ] M2.6 `packaging/analyst-backend.spec` + `packaging/build_sidecar.py` + `packaging/smoke_test.py`.
+- [x] M2.6 `packaging/analyst-backend.spec` + `packaging/build_sidecar.py` + `packaging/smoke_test.py`.
 - [ ] M2.7 `npm run tauri build` on Rama's Mac, install, test.
 
 Done when: the app is installed on Rama's Mac and shows the sample data dashboard; closing the window

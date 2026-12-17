@@ -21,3 +21,4 @@ dist/
 reports/*.md
 web/*.tsbuildinfo
 .DS_Store
+desktop/src-tauri/gen/

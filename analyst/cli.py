@@ -52,6 +52,7 @@ def serve(db_path: str, port: int, stdin_watch: bool) -> None:
     jobs.DB_PATH = db_path
     conn = db.connect(db_path)  # migrations run here, before READY
     settings.import_legacy_config(conn)
+    paused = settings.get(conn, "schedule.paused")
     conn.close()
 
     token = os.environ.get("ANALYST_LAUNCH_TOKEN") or pysecrets.token_hex(32)
@@ -76,7 +77,7 @@ def serve(db_path: str, port: int, stdin_watch: bool) -> None:
     if parent.isdigit():
         control.watch_parent(int(parent), shutdown)
 
-    control.announce_ready(port)
+    control.announce_ready(port, paused=paused)
     if not os.environ.get("ANALYST_LAUNCH_TOKEN"):
         # Started by hand, not by the shell. Written to the terminal only, never to the log file.
         sys.stderr.write(f"\nOpen Social Analyst: http://{HOST}:{port}/auth/launch?token={token}\n\n")
