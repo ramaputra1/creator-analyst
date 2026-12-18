@@ -59,6 +59,7 @@ cd desktop && ANALYST_BACKEND_CMD="python -m analyst" npm run tauri dev       # 
 #   quote a path with spaces: ANALYST_BACKEND_CMD='"/path with space/.venv/bin/python" -m analyst'
 #   ANALYST_DATA_DIR=... picks the data folder in dev builds (default: the app data folder)
 python packaging/build_sidecar.py && python packaging/smoke_test.py && cd desktop && npm run tauri build
+python packaging/version.py --bump 0.4.0                 # release: bump, merge, then tag v0.4.0 and push the tag
 cd desktop/src-tauri && cargo clippy --all-targets -- -D warnings && cargo test
 ```
 
@@ -130,5 +131,6 @@ cd desktop/src-tauri && cargo clippy --all-targets -- -D warnings && cargo test
 | `web/src/` | React UI: `App.tsx` (Welcome on first run), `api.ts`, `pages/*`, `components/*` (`connect.tsx`: YouTube and Telegram widgets) |
 | `desktop/src-tauri/src/` | Tauri shell: `lib.rs` (window, close-to-tray, autostart), `sidecar.rs` (engine process, READY, stop), `tray.rs`, `shell_state.rs` |
 | `desktop/splash/` | Local "Starting…" page; shows engine errors with Restart and Open log folder |
-| `packaging/` | PyInstaller spec, `build_sidecar.py`, `smoke_test.py` |
+| `packaging/` | PyInstaller spec, `build_sidecar.py`, `smoke_test.py`, `version.py` (one version in every file) |
+| `.github/workflows/` | `tests.yml` (every push), `release.yml` (`v*` tag: Mac + Windows installers, draft release) |
 | `tests/` | pytest; `conftest.py` forces the `memory` secrets backend and a temp data folder |

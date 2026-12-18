@@ -18,6 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_sidecar import destination, target_triple
+from version import current as app_version
 
 READY_TIMEOUT = 90  # a one-file binary unpacks itself first
 EXIT_TIMEOUT = 10
@@ -54,6 +55,8 @@ def main() -> None:
             fail(f"no READY line within {READY_TIMEOUT}s (got {lines[:1]})", proc)
         ready = json.loads(lines[0].split(" ", 1)[1])
         print(f"READY after {time.monotonic() - started:.1f}s: {ready}")
+        if ready.get("version") != app_version():
+            fail(f"engine reports version {ready.get('version')}, the app is {app_version()}: rebuild the sidecar", proc)
 
         with urllib.request.urlopen(f"http://127.0.0.1:{ready['port']}/api/health", timeout=10) as resp:
             health = json.load(resp)

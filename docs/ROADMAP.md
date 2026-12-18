@@ -153,10 +153,10 @@ outcome tracker gives a verdict on sample data with shifted dates.
 
 ## M7. Mac + Windows installers
 
-- [ ] M7.1 `release.yml` (BLUEPRINT 14.3).
-- [ ] M7.2 Test installing on Windows (PC or virtual machine): SmartScreen, WebView2, tray, autostart.
-- [ ] M7.3 Install guide in the README (Gatekeeper Open Anyway, SmartScreen Run anyway).
-- [ ] M7.4 Test updates: install the old version, add data, install the new version, data stays.
+- [x] M7.1 `release.yml` (BLUEPRINT 14.3).
+- [ ] M7.2 Test installing on Windows (PC or virtual machine): SmartScreen, WebView2, tray, autostart. Checklist: `docs/RELEASE-TEST.md`.
+- [x] M7.3 Install guide in the README (Gatekeeper Open Anyway, SmartScreen Run anyway).
+- [ ] M7.4 Test updates: install the old version, add data, install the new version, data stays. Checklist: `docs/RELEASE-TEST.md`.
 
 Done when: installers from a GitHub Release install and run on Mac and Windows.
 
