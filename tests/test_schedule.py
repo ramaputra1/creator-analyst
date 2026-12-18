@@ -22,7 +22,7 @@ def cfg(**over):
 def test_triggers_follow_settings():
     trig = schedule.triggers(cfg(**{"schedule.collect": "04:15", "schedule.weekly": {"day": "fri", "time": "18:30"}}),
                              "Asia/Jakarta")
-    assert set(trig) == {"backup", "refresh_tokens", "collect", "alerts", "report"}
+    assert set(trig) == {"backup", "refresh_tokens", "outcomes", "collect", "alerts", "report"}
     start = dt.datetime(2026, 12, 14, 0, 0, tzinfo=UTC)  # Monday
     refresh = trig["refresh_tokens"].get_next_fire_time(None, start)
     assert (refresh.hour, refresh.minute) == (5, 30)

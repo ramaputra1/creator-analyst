@@ -93,12 +93,15 @@ analyst/
   oauth/                 YouTube and TikTok logins in the browser (loopback + PKCE)
   logs.py                logging to stderr + logs/backend.log, tokens masked
   telegram_bot.py        two-way Telegram bot
-  jobs.py                jobs: collect, alerts, report + proposals, backup
+  jobs.py                jobs: collect, alerts, report + proposals, backup, outcomes
   collectors/            YouTube, Instagram, Facebook Page, TikTok (+ base.py: retries, metric probing)
   imports.py             TikTok Studio CSV import
   metrics.py             every number is computed here
   report.py, chat.py     report and Q&A prompts
-  proposals.py           AI proposals and their execution
+  proposals.py           AI proposals: approve, apply, revert, safeguards
+  actions/               executors that write to YouTube (only from an approved proposal)
+  comments.py            AI reply drafts for viewer comments
+  outcomes.py            did a change help? 7- and 14-day checks against similar videos
   ai/                    AI layer: registry (budget, cost), pricing, Claude/OpenAI/Gemini/Ollama providers
   db.py                  SQLite schema + versioned migrations
   cli.py                 command line (serve, sample, youtube-login, secret-set, collect, report, ...)
@@ -168,6 +171,6 @@ The bot only serves that chat id; anyone else who finds the bot cannot see any d
    ```bash
    python -m analyst.cli youtube-login client_secret.json --write
    ```
-   `--write` grants permission to change title/description/tags, used only when you press Approve
-   on a proposal. Without `--write`, the app only reads and proposals are done manually.
+   `--write` grants permission to change titles, descriptions, tags, thumbnails, playlists, and to post
+   comment replies, used only when you press Approve on a proposal. Without `--write`, the app only reads and proposals are done manually.
 6. Set `YT_CLIENT_ID`, `YT_CLIENT_SECRET` (from the JSON) and `YT_REFRESH_TOKEN` (from step 5).

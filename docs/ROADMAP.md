@@ -140,13 +140,13 @@ linked to campaigns and their estimated payouts show.
 
 ## M6. Full proposals + outcome tracker
 
-- [ ] M6.1 `analyst/actions/` (moved from `collectors/youtube.apply_change`) + `action_log` +
+- [x] M6.1 `analyst/actions/` (moved from `collectors/youtube.apply_change`) + `action_log` +
   Revert.
-- [ ] M6.2 Edit proposals before approving; two-step confirmation in Telegram; 14-day expiry.
-- [ ] M6.3 Thumbnails: upload an image, keep the old thumbnail, `thumbnails.set`.
-- [ ] M6.4 Comments: fetch comments, AI reply drafts, approve per comment.
-- [ ] M6.5 Playlists: proposals to add a video to a playlist.
-- [ ] M6.6 `analyst/outcomes.py` + `outcomes` job + Outcomes tab + outcome history fed into the prompt.
+- [x] M6.2 Edit proposals before approving; two-step confirmation in Telegram; 14-day expiry.
+- [x] M6.3 Thumbnails: upload an image, keep the old thumbnail, `thumbnails.set`.
+- [x] M6.4 Comments: fetch comments, AI reply drafts, approve per comment.
+- [x] M6.5 Playlists: proposals to add a video to a playlist.
+- [x] M6.6 `analyst/outcomes.py` + `outcomes` job + Outcomes tab + outcome history fed into the prompt.
 
 Done when: one title proposal for a real video is applied, reverted, then applied again; the
 outcome tracker gives a verdict on sample data with shifted dates.

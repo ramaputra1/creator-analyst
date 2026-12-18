@@ -104,7 +104,7 @@ cd desktop/src-tauri && cargo clippy --all-targets -- -D warnings && cargo test
 
 | Path | Contents |
 | --- | --- |
-| `analyst/paths.py` | Data, log, backup, static folders (`ANALYST_DATA_DIR`) |
+| `analyst/paths.py` | Data, log, backup, thumbnail, static folders (`ANALYST_DATA_DIR`) |
 | `analyst/db.py` | SQLite schema, versioned migrations (`PRAGMA user_version`), `connect()`, `upsert()`, `upsert_post()` |
 | `analyst/settings.py` | Non-secret settings in the `settings` table, one-time `config.yaml` import |
 | `analyst/accounts.py` | Connection status per platform (`accounts` table) |
@@ -114,13 +114,16 @@ cd desktop/src-tauri && cargo clippy --all-targets -- -D warnings && cargo test
 | `analyst/logs.py` | Logging to stderr + `logs/backend.log`, token masking |
 | `analyst/control.py` | `ANALYST_READY`/`ANALYST_CMD` lines, stdin commands, parent watchdog |
 | `analyst/security.py` | `/auth/launch`, session cookie, Host and Origin checks, dev mode |
-| `analyst/collectors/` | `base.py` (HTTP retries, metric probing, `AuthError`), `youtube.py` (+ `apply_change()`, moves to `actions/` in M6), `instagram.py`, `facebook.py`, `tiktok.py` |
+| `analyst/collectors/` | `base.py` (HTTP retries, metric probing, `AuthError`), `youtube.py` (also comments and playlists), `instagram.py`, `facebook.py`, `tiktok.py` |
+| `analyst/actions/` | Executors that write to a platform: `base.py` (`ApplyResult`, `Executor`, `ActionError`), `youtube.py` (title, description, tags, thumbnail, comment reply, playlist; revert) |
 | `analyst/imports.py` | TikTok CSV import: preview, column mapping, save |
 | `analyst/metrics.py` | Every number for reports and the UI |
 | `analyst/ai/` | `registry.py` (the only way to call an AI: budget, JSON check, `ai_usage`), `pricing.py`, `base.py`, one `*_provider.py` per provider |
-| `analyst/report.py`, `proposals.py`, `chat.py` | Report, proposal, and Q&A prompts |
+| `analyst/report.py`, `chat.py` | Report and Q&A prompts |
+| `analyst/proposals.py` | Proposal prompt, `decide()`, `revert()`, `edit()`, `expire()`, thumbnail upload, safeguards, `action_log` |
+| `analyst/comments.py`, `outcomes.py` | Comment reply drafts; outcome tracker (baseline, day-7 and day-14 checks) |
 | `analyst/alerts.py` | Alert rules without AI |
-| `analyst/jobs.py` | Job functions (collect, alerts, report, backup) and the no-double-run lock |
+| `analyst/jobs.py` | Job functions (collect, alerts, report, backup, refresh_tokens, outcomes) and the no-double-run lock |
 | `analyst/notify.py`, `telegram_bot.py` | Telegram |
 | `analyst/api/` | `create_app()` + lifespan + SPA (`app.py`), `deps.py`, one router per area (`settings.py`, `connections.py`, `oauth.py`, ...) |
 | `analyst/cli.py`, `__main__.py` | `python -m analyst serve`, `collect`, `report`, `sample`, `secret-set`, and more |

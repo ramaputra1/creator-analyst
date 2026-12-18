@@ -30,6 +30,7 @@ WRITE_SCOPE = "https://www.googleapis.com/auth/youtube.force-ssl"
 PLATFORM = "youtube"
 SHORTS_MAX_SEC = 180  # estimate: Shorts are at most 3 minutes
 RETENTION_VIDEOS = 5  # retention curves for the N latest long videos
+COMMENTS_MAX = 50  # latest comment threads per collection (1 quota unit)
 
 
 def connected() -> bool:
@@ -292,35 +293,44 @@ class YouTubeCollector:
                     "elapsed_ratio": r["elapsedVideoTimeRatio"], "watch_ratio": r["audienceWatchRatio"],
                 })
 
+        # 6. Latest comments (for reply drafts) and the channel's playlists (for playlist proposals).
+        # Optional: comments can be turned off on a channel, so a failure here does not fail the collection.
+        comments = self.comments_and_playlists()
+
         self.conn.commit()
-        return {"videos": len(videos), "per_video_rows": len(per_video), "daily_rows": len(daily)}
+        return {"videos": len(videos), "per_video_rows": len(per_video), "daily_rows": len(daily),
+                "comments": comments}
+
+    def comments_and_playlists(self) -> int:
+        from analyst import comments, settings
+
+        saved = 0
+        try:
+            resp = self.data.commentThreads().list(
+                part="snippet,replies", allThreadsRelatedToChannelId=self.account, maxResults=COMMENTS_MAX,
+                order="time", textFormat="plainText").execute()
+            # Threads Rama already answered (in YouTube Studio, say) need no draft.
+            items = resp.get("items", [])
+            saved = comments.save(self.conn, PLATFORM, [t for t in items if not _answered_by(t, self.account)])
+            for t in items:
+                if _answered_by(t, self.account):
+                    self.conn.execute("UPDATE comments SET reply_status='replied' WHERE platform=? AND comment_id=? "
+                                      "AND reply_status='new'", (PLATFORM, t["snippet"]["topLevelComment"]["id"]))
+        except HttpError as e:
+            log.warning("YouTube comments not fetched: %s", describe_error(e))
+        try:
+            resp = self.data.playlists().list(part="snippet", mine=True, maxResults=50).execute()
+            settings.set(self.conn, "youtube.playlists",
+                         [{"id": p["id"], "title": p["snippet"]["title"]} for p in resp.get("items", [])])
+        except HttpError as e:
+            log.warning("YouTube playlists not fetched: %s", describe_error(e))
+        return saved
 
 
-
-def apply_change(proposal: dict, creds: Credentials | None = None) -> str:
-    """Change the title/description/tags of one video. Needs a login with write permission (youtube-login --write)."""
-    yt = build("youtube", "v3", credentials=creds or stored_credentials(), cache_discovery=False)
-    items = yt.videos().list(part="snippet", id=proposal["post_id"]).execute().get("items", [])
-    if not items:
-        raise RuntimeError("Video not found.")
-    snippet = items[0]["snippet"]
-    body = {k: snippet[k] for k in ("title", "description", "categoryId", "tags", "defaultLanguage") if k in snippet}
-    new = proposal["proposed_value"].strip()
-    if proposal["kind"] == "title":
-        if len(new) > 100:
-            raise RuntimeError("Title is longer than 100 characters.")
-        body["title"] = new
-    elif proposal["kind"] == "description":
-        parts = body.get("description", "").split("\n\n", 1)
-        body["description"] = new + ("\n\n" + parts[1] if len(parts) > 1 else "")
-    elif proposal["kind"] == "tags":
-        body["tags"] = [t.strip() for t in new.split(",") if t.strip()]
-    else:
-        raise RuntimeError(f"Kind {proposal['kind']} cannot be executed automatically.")
-    try:
-        yt.videos().update(part="snippet", body={"id": proposal["post_id"], "snippet": body}).execute()
-    except HttpError as e:
-        if e.resp.status in (401, 403):
-            raise RuntimeError("YouTube write permission not granted yet. Log in again with: youtube-login --write") from e
-        raise
-    return f"Video {proposal['kind']} updated on YouTube."
+def _answered_by(thread: dict, channel_id: str) -> bool:
+    """True when the comment is the channel's own, or the channel already replied in the thread."""
+    top = thread.get("snippet", {}).get("topLevelComment", {}).get("snippet", {})
+    if top.get("authorChannelId", {}).get("value") == channel_id:
+        return True
+    return any(r.get("snippet", {}).get("authorChannelId", {}).get("value") == channel_id
+               for r in thread.get("replies", {}).get("comments", []))

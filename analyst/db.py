@@ -282,9 +282,14 @@ def _migration_3(conn: sqlite3.Connection) -> None:
     _add_columns(conn, [("chat_messages", "cost_usd", "REAL")])
 
 
+def _migration_4(conn: sqlite3.Connection) -> None:
+    # M6: what a proposal acts on besides the post: a comment id (comment_reply) or a playlist id (playlist).
+    _add_columns(conn, [("proposals", "target_id", "TEXT")])
+
+
 # Numbered migrations: MIGRATIONS[0] is version 1. Never change or delete one after a release;
 # add a new one instead.
-MIGRATIONS = [_migration_1, _migration_2, _migration_3]
+MIGRATIONS = [_migration_1, _migration_2, _migration_3, _migration_4]
 
 
 def schema_version(conn: sqlite3.Connection) -> int:

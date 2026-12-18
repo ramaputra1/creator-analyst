@@ -128,6 +128,32 @@ def generate(conn: sqlite3.Connection, today: dt.date | None = None, seed: int =
         conn.execute("INSERT INTO proposals (created_at, platform, post_id, kind, current_value, proposed_value, reason) "
                      "VALUES (?, 'youtube', ?, ?, ?, ?, ?)", (f"{today.isoformat()}T00:06:00+00:00", pid, kind, cur, new, why))
     conn.commit()
+    if db.schema_version(conn) >= 4:  # the migration test builds a version-1 DB without these columns
+        _sample_outcome(conn, today)
+
+
+def _sample_outcome(conn: sqlite3.Connection, today: dt.date) -> None:
+    """A title change applied 7 days ago with its day-7 check, so the Outcomes tab has something to show.
+
+    The sample only keeps 15 days of snapshots, so the check runs as if it were tomorrow (a real check
+    waits one day after its window ends)."""
+    from analyst import outcomes, settings
+
+    applied = dt.datetime.combine(today - dt.timedelta(days=7), dt.time(9), tzinfo=dt.UTC)
+    stamp = applied.isoformat(timespec="seconds")
+    old, new = "David and Goliath | Bible Sleep Story", "David and Goliath: Calm Bible Story for Deep Sleep"
+    pid = conn.execute(
+        "INSERT INTO proposals (created_at, platform, post_id, kind, current_value, proposed_value, reason, status, "
+        "decided_at, executed_at, approved_via, result) VALUES (?, 'youtube', 'L03', 'title', ?, ?, ?, 'executed', "
+        "?, ?, 'web', 'SAMPLE: not really changed on YouTube.')",
+        (stamp, old, new, "SAMPLE: 7-day views are below the long-video median.", stamp, stamp)).lastrowid
+    conn.execute("UPDATE posts SET title=? WHERE platform='youtube' AND post_id='L03'", (new,))
+    conn.execute("INSERT INTO action_log (created_at, proposal_id, platform, post_id, action, before_value, "
+                 "after_value, approved_via, ok) VALUES (?, ?, 'youtube', 'L03', 'set_title', ?, ?, 'web', 1)",
+                 (stamp, pid, old, new))
+    outcomes.record_baseline(conn, pid, applied)
+    tomorrow = dt.datetime.combine(today + dt.timedelta(days=1), dt.time(9), tzinfo=dt.UTC)
+    outcomes.check_due(conn, settings.get(conn, "outcomes"), tomorrow)
 
 
 def _other_platforms(conn: sqlite3.Connection, rng: random.Random, today: dt.date) -> None:

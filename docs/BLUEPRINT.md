@@ -241,6 +241,9 @@ Changes (migration 2):
 
 Migration 3 (M4): `chat_messages.cost_usd REAL`, the cost of each AI answer (shown on the Ask page).
 
+Migration 4 (M6): `proposals.target_id TEXT`, what a proposal acts on besides the post: the comment id
+of a `comment_reply`, or the playlist id of a `playlist` proposal.
+
 ### 5.3 New tables (migration 2)
 
 ```sql
@@ -355,6 +358,7 @@ Non-secret settings are stored as JSON per key. `settings.py` holds `DEFAULTS` a
 | `profile.accounts` | from `config.example.yaml` (`accounts`) | Niche, goal, target country per account; used in prompts |
 | `telegram.chat_id` | `null` | Filled in automatically through pairing |
 | `youtube.reporting_jobs` | `[]` | YouTube Reporting API job ids created at login (reach reports, used in M8) |
+| `youtube.playlists` | `[]` | `[{id, title}]` of the channel's playlists, refreshed by `collect`; offered to the AI for playlist proposals |
 | `outcomes` | `{"min_views": 200, "threshold_pct": 10}` | Outcome tracker thresholds |
 | `facebook.app_id` | `null` | Meta App ID used for the Page token exchange |
 | `facebook.page_id` | `null` | The Page chosen after the exchange |
@@ -407,13 +411,14 @@ Notes:
 | `logs.py` | Logging | `setup()`: stderr + `logs/backend.log` (5 × 2 MB), `mask(text)` for tokens |
 | `collectors/*` | Read APIs, write snapshots | `Collector.collect(conn, today) -> CollectResult`; `base.py`: `HTTP` (timeout, retries), `probe()`, `AuthError` |
 | `imports.py` | TikTok CSV import | `preview(conn, filename, content, today)`, `commit(conn, id, mapping, today)` |
-| `actions/*` | Write to platforms | `Executor.apply(proposal)`, `Executor.revert(action_row)` |
+| `actions/*` | Write to platforms | `Executor.apply(proposal)`, `Executor.revert(action_row)`; `ActionError` carries a message for Rama |
+| `comments.py` | Viewer comments | `save(conn, platform, threads)`, `draft_replies(conn, config)` (AI drafts become `comment_reply` proposals) |
 | `oauth/*` | Account login | `google.start(port, write) -> auth_url`, `google.finish(...)`; `tiktok.start(conn, port)`, `tiktok.finish(...)` |
 | `ai/*` | AI providers | `registry.complete(conn, purpose, system, messages, json_schema=None)`, `registry.available(conn)`, `registry.month_cost(conn, today)` |
 | `metrics.py` | Every number | `build_summary(conn, config, today)` (exists) |
 | `report.py`, `proposals.py`, `chat.py` | Prompts and AI flow | Exist; AI calls move to `ai.registry` |
-| `outcomes.py` | Outcome tracker | `record_baseline(conn, proposal_id)`, `check_due(conn, today)` |
-| `jobs.py` | Job functions and the run lock | `collect()`, `check_alerts()`, `weekly()`, `track_outcomes()`, `backup()`, `refresh_tokens()`, `start(name)`, `last_success(conn)` |
+| `outcomes.py` | Outcome tracker | `record_baseline(conn, proposal_id, now)`, `check_due(conn, rules, now)`, `history_block(conn)` |
+| `jobs.py` | Job functions and the run lock | `collect()`, `check_alerts()`, `weekly()`, `check_outcomes()`, `backup()`, `refresh_tokens()`, `start(name)`, `last_success(conn)` |
 | `notify.py`, `telegram_bot.py` | Telegram | Exist; token and chat id come from secrets/settings |
 
 ### 6.1 Collector interface
@@ -459,14 +464,16 @@ class ApplyResult:
 
 class Executor(Protocol):
     platform: str
-    supported: set[str]                            # proposal kinds
+    supported: frozenset[str]                      # proposal kinds it can apply
+    revertible: frozenset[str]                     # kinds it can undo
     def current_value(self, post_id: str, kind: str) -> str | None: ...
     def apply(self, proposal: dict) -> ApplyResult: ...
     def revert(self, action: dict) -> ApplyResult: ...
 ```
 
 Executors are only called from `proposals.decide()` and `proposals.revert()`. No endpoint or
-Telegram command calls an executor directly.
+Telegram command calls an executor directly. An executor raises `ActionError` (or returns
+`ok=False`) with a message that is shown to Rama as is; `decide()` turns it into status `failed`.
 
 ## 7. Local HTTP API
 
@@ -482,12 +489,15 @@ Every endpoint under `/api` uses JSON and needs the session cookie, except those
 | `GET /api/posts/{platform}/{post_id}` | Detail: snapshots, retention, proposal history | New |
 | `GET /api/reports`, `GET /api/reports/{id}` | Reports | Exists, add detail |
 | `POST /api/reports` | Write a report now (with a cost estimate) | New |
-| `GET /api/proposals?status=` | Proposals | Exists |
-| `POST /api/proposals/{id}` `{approve}` | Approve or reject, then apply | Exists |
-| `PATCH /api/proposals/{id}` `{proposed_value}` | Edit before approving | New |
-| `POST /api/proposals/{id}/asset` (multipart) | Upload a thumbnail image | New |
-| `POST /api/proposals/{id}/revert` | Restore the old value | New |
-| `GET /api/outcomes` | Results of executed proposals | New |
+| `GET /api/proposals` | The last 200 proposals (expires old pending ones first), with `executable` and `revertible` | M6 |
+| `POST /api/proposals/{id}` `{approve}` | Approve or reject, then apply; approve on `failed` or `reverted` tries again | M6 |
+| `PATCH /api/proposals/{id}` `{proposed_value}` | Edit before approving (YouTube limits checked) | M6 |
+| `POST /api/proposals/{id}/asset` `{data_base64}` | Upload a thumbnail image as base64 JSON (like the CSV import, so no multipart dependency) | M6 |
+| `GET /api/proposals/{id}/asset` | The uploaded image, only from `thumbnails/` | M6 |
+| `POST /api/proposals/{id}/revert` | Restore the old value | M6 |
+| `GET /api/proposals/{id}/history` | `action_log` rows of one proposal | M6 |
+| `GET /api/comments`, `POST /api/comments/draft` | New comments without a reply; AI reply drafts for up to 10 | M6 |
+| `GET /api/outcomes` | Results of executed proposals, the thresholds, and the "not proof" note | M6 |
 | `GET /api/chat`, `POST /api/chat` | Q&A; POST returns `{answer, message}` with `message.cost_usd` | M4 |
 | `GET/POST/DELETE /api/campaigns`, `POST /api/campaigns/link` | Whop | Exists |
 | `GET /api/alerts` | Alert history | Exists |
@@ -638,6 +648,12 @@ note: pending ── Approve ──▶ approved (no execution, Rama does it manu
 - `videos.update` with `part=snippet` overwrites the whole snippet, so send the full snippet from
   `videos.list` (including `categoryId`) with one field changed.
 - Every write action is recorded in `action_log` with the before and after values.
+- What happens when a safeguard stops an approval: a campaign post sets status `failed`; a change
+  still being measured, or a thumbnail without an uploaded image, keeps the proposal `pending` and
+  shows the reason. Approving a `failed` proposal tries again; approving a `reverted` one applies it
+  again (the "already changed" check still runs). A reverted change no longer counts as active.
+- The web UI applies on one press of Approve; Telegram asks a second time for write kinds
+  (section 11). Revert in the web UI asks a second time.
 
 ### 9.3 YouTube action kinds
 
@@ -647,7 +663,7 @@ day; each write action costs 50 units.
 | Kind | Endpoint | Revert |
 | --- | --- | --- |
 | `title`, `description`, `tags` | `videos.update` | Yes, from `action_log.before_value` |
-| `thumbnail` | `thumbnails.set` (JPG/PNG, at most 2 MB, 1280 × 720) | Yes, the old thumbnail is downloaded to `thumbnails/` before replacing |
+| `thumbnail` | `thumbnails.set` (JPG/PNG, at most 2 MB, 16:9 and at least 640 wide; 1280 × 720 is best) | Yes, the old thumbnail is downloaded to `thumbnails/` before replacing |
 | `comment_reply` | `comments.insert` with `parentId` | Not automatic; delete manually in YouTube Studio |
 | `playlist` | `playlistItems.insert` | Yes, `playlistItems.delete` |
 
@@ -656,21 +672,34 @@ Rama makes the image, uploads it on the Proposals page, then presses Approve. Cu
 verified channel. For A/B tests, use the Test & compare feature in YouTube Studio because it is not in
 the API; the app just reminds Rama.
 
-Comment replies: the collector fetches the latest comments per video (`commentThreads.list`, 1 unit),
-the AI writes a draft per comment, and Rama edits and approves them one by one. Never automatic.
+Comment replies: `collect` fetches the latest 50 comment threads of the channel
+(`commentThreads.list` with `allThreadsRelatedToChannelId`, 1 unit) into `comments`; threads the
+channel already answered are marked `replied`. On the Proposals page, Draft replies sends up to 10 new
+comments to the AI in one call (purpose `comment`); each draft becomes a `comment_reply` proposal and
+the comment becomes `draft`. Rama edits and approves them one by one; rejecting marks the comment
+`ignored`. Never automatic. Comments on campaign posts are skipped.
+
+Playlists: `collect` also stores the channel's playlists (`playlists.list`, 1 unit) in
+`youtube.playlists`. The proposals prompt lists them; a `playlist` proposal stores the playlist id in
+`target_id`, and an id that is not in the list is dropped.
 
 ### 9.4 Outcome tracker (`outcomes.py`)
 
 When a proposal is executed, `record_baseline()` stores:
 
-- The video's metrics for the 7 days before the change: views per day, `avg_view_pct`, `ctr` (if
-  available), `engaged_views`.
+- The video's metrics for the 7 days before the change: views and `engaged_views` gained (the
+  difference between two lifetime snapshots) and `avg_view_pct`. `ctr` is added when the Reporting
+  API data arrives (M8).
 - The video's age and a control group: other videos of the same format, with an age between 0.5 and 2
   times this video's age, and not changed in the last 28 days. Store the median of the control
   metrics over the same period.
 
 `check_due()` runs daily. On day 7 and day 14 after the change, compute the metrics for the last 7 days
-and compare:
+(days 1-7, then days 8-14) and compare. A check runs one day after its window ends, so that day's
+snapshot exists. A window needs a snapshot within 2 days of each end; a start without a snapshot
+counts as 0 only for a post published inside the window. Every number comes from `metrics.py`
+(`window_metrics`, `control_candidates`, `control_median`, `outcome_effect`, `outcome_verdict`).
+Reverted changes are no longer checked.
 
 ```text
 effect = (after / before) / (control_after / control_before) - 1
@@ -688,6 +717,9 @@ Verdicts, using the thresholds from the `outcomes` setting:
 The UI shows before and after, the control, the verdict, and a note that this is directional evidence,
 not proof. Small channels vary a lot from day to day.
 
+The last 10 outcomes with a verdict (`outcomes.history_block()`) go into the report prompt and the
+proposals prompt, so the AI repeats what helped and avoids what hurt.
+
 ## 10. Scheduler and catch-up
 
 - APScheduler `AsyncIOScheduler` in the FastAPI lifespan (already exists), with
@@ -703,7 +735,7 @@ not proof. Small channels vary a lot from day to day.
 | `refresh_tokens` | 05:30 | Refresh Instagram and TikTok tokens that are about to expire |
 | `collect` | 06:00 | Every connected collector |
 | `alerts` | 06:30 | Alert rules without AI |
-| `outcomes` | 07:30 | `outcomes.check_due()` |
+| `outcomes` | 07:30 | `proposals.expire()` (pending older than 14 days), then `outcomes.check_due()` |
 | `report` | Monday 07:00 | Report + proposals, sent to Telegram |
 
 Catch-up: 60 seconds after start, `Schedule.catch_up()` reads the last success of each job in

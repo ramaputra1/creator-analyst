@@ -12,6 +12,7 @@ from analyst import (
     db,
     metrics,
     notify,
+    outcomes,
     paths,
     proposals,
     report,
@@ -21,7 +22,7 @@ from analyst import (
 log = logging.getLogger(__name__)
 
 DB_PATH = str(paths.db_path())  # `serve --db` and the tests point this somewhere else
-JOBS = ("collect", "alerts", "report", "backup", "refresh_tokens")
+JOBS = ("collect", "alerts", "report", "backup", "refresh_tokens", "outcomes")
 _running: set[str] = set()
 _lock = threading.Lock()
 
@@ -182,5 +183,14 @@ def weekly() -> str:
     return _run("report", work)
 
 
+def check_outcomes(now: dt.datetime | None = None) -> str:
+    """Daily: expire old pending proposals and run the day-7 and day-14 outcome checks that are due."""
+    def work(conn):
+        expired = proposals.expire(conn, now)
+        checked = outcomes.check_due(conn, settings.get(conn, "outcomes"), now)
+        return f"{checked} outcome check(s), {expired} proposal(s) expired"
+    return _run("outcomes", work)
+
+
 FUNCTIONS = {"collect": collect, "alerts": check_alerts, "report": weekly, "backup": backup,
-             "refresh_tokens": refresh_tokens}
+             "refresh_tokens": refresh_tokens, "outcomes": check_outcomes}

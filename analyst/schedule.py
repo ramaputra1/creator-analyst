@@ -21,6 +21,7 @@ log = logging.getLogger(__name__)
 JOB_DEFAULTS = {"coalesce": True, "misfire_grace_time": 6 * 3600, "max_instances": 1}
 BACKUP_TIME = "05:00"
 REFRESH_TIME = "05:30"
+OUTCOMES_TIME = "07:30"
 CATCH_UP_DELAY_SECONDS = 60
 COLLECT_MAX_AGE = dt.timedelta(hours=20)
 LOOKBACK = dt.timedelta(days=8)
@@ -49,7 +50,8 @@ def _hm(value: str) -> tuple[int, int]:
 def triggers(cfg: dict, tz: str) -> dict[str, CronTrigger]:
     weekly = cfg["schedule.weekly"]
     out = {}
-    for job, value in (("backup", BACKUP_TIME), ("refresh_tokens", REFRESH_TIME), ("collect", cfg["schedule.collect"]),
+    for job, value in (("backup", BACKUP_TIME), ("refresh_tokens", REFRESH_TIME), ("outcomes", OUTCOMES_TIME),
+                       ("collect", cfg["schedule.collect"]),
                        ("alerts", cfg["schedule.alerts"])):
         hour, minute = _hm(value)
         out[job] = CronTrigger(hour=hour, minute=minute, timezone=tz)

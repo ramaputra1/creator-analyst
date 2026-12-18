@@ -66,7 +66,10 @@ def build_prompt(summary: dict, config: dict) -> tuple[str, str]:
 
 def write_report(conn: sqlite3.Connection, summary: dict, config: dict) -> registry.AIResult:
     """The report text is in .text; a cut-off report gets a note at the end."""
+    from analyst import outcomes
+
     system, user = build_prompt(summary, config)
+    user = outcomes.history_block(conn) + "\n\n" + user
     res = registry.complete(conn, "report", system, [{"role": "user", "content": user}])
     if res.truncated:
         res.text += "\n\n(Report cut off by the length limit.)"

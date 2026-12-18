@@ -28,6 +28,7 @@ from analyst import (
     secrets,
     settings,
 )
+from analyst.actions.base import ActionError
 
 log = logging.getLogger(__name__)
 
@@ -176,9 +177,9 @@ class Bot:
                 return
             action, _, pid = q.get("data", "").partition(":")
             await self.call(client, "answerCallbackQuery", callback_query_id=q["id"], text="Processing...")
-            p = await asyncio.to_thread(self._decide, int(pid), action == "ok")
+            text, buttons = await asyncio.to_thread(self._callback, action, int(pid))
             await self.call(client, "editMessageText", chat_id=chat_id, message_id=q["message"]["message_id"],
-                            text=notify.proposal_text(p))
+                            text=text, **({"reply_markup": buttons} if buttons else {}))
             return
 
         msg = u.get("message") or {}
@@ -260,8 +261,24 @@ class Bot:
             return [proposals.get(conn, i) for i in ids]
         return self._with_conn(q)
 
-    def _decide(self, pid: int, ok: bool) -> dict:
-        return self._with_conn(lambda conn, _: proposals.decide(conn, pid, ok))
+    def _callback(self, action: str, pid: int) -> tuple[str, dict | None]:
+        """Approve (ok) asks for a second tap on write actions (yes); back returns to the proposal."""
+        def work(conn, _):
+            p = proposals.get(conn, pid)
+            if not p:
+                return "This proposal no longer exists.", None
+            if p["status"] != "pending" or action == "back":
+                return notify.proposal_text(p), notify.proposal_buttons(p)
+            if action == "ok" and notify.needs_confirm(p):
+                return notify.confirm_text(p), notify.confirm_buttons(p)
+            if action not in ("ok", "yes", "no"):
+                return notify.proposal_text(p), notify.proposal_buttons(p)
+            try:
+                p = proposals.decide(conn, pid, action != "no", via="telegram")
+            except ActionError as e:
+                return notify.proposal_text(p) + f"\n\nNot applied: {e}", notify.proposal_buttons(p)
+            return notify.proposal_text(p), notify.proposal_buttons(p)
+        return self._with_conn(work)
 
 
 def from_secrets() -> Bot | None:
