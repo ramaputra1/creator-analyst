@@ -202,7 +202,7 @@ social-analyst/
 │   ├── analyst-backend.spec   PyInstaller
 │   ├── build_sidecar.py       build web + PyInstaller + copy by target triple
 │   └── smoke_test.py          run the sidecar, wait for READY, check /api/health, shut down
-├── docs/                      BLUEPRINT.md, ROADMAP.md, PROMPTS.md, SETUP-API.md
+├── docs/                      BLUEPRINT.md, ROADMAP.md, PROMPTS.md, SETUP-API.md, RELEASE-TEST.md
 └── .github/workflows/         tests.yml, release.yml
 ```
 
@@ -930,11 +930,18 @@ produces an `x86_64` build.
 
 ### 14.3 GitHub Actions (`release.yml`)
 
-Trigger: pushing a `v*` tag. Matrix: `macos-latest` (Apple Silicon) and `windows-latest`. Steps:
-checkout, set up Python 3.12, `pip install -r requirements.txt -r requirements-dev.txt`, set up Node
-22, set up stable Rust, `python packaging/build_sidecar.py`, `python packaging/smoke_test.py`,
-`npm ci` in `desktop`, then `tauri-apps/tauri-action` with `projectPath: desktop` and
-`releaseDraft: true`.
+Trigger: pushing a `v*` tag. Matrix: `macos-latest` (Apple Silicon) and `windows-latest`, with
+`fail-fast: false` and `permissions: contents: write`. Steps: `actions/checkout@v7`,
+`actions/setup-python@v7` (3.12), `python packaging/version.py --tag <tag>` (the tag must be
+`v<app version>`), `pip install -r requirements.txt -r requirements-dev.txt`, `python -m pytest -q`
+(so the tests also run on Windows and macOS), `actions/setup-node@v6` (22),
+`dtolnay/rust-toolchain@stable`, `swatinem/rust-cache@v2`, `python packaging/build_sidecar.py`,
+`python packaging/smoke_test.py` (also checks that the engine reports the app version), `npm ci` in
+`desktop`, then `tauri-apps/tauri-action@v1` with `projectPath: desktop`, `releaseDraft: true`, and a
+release body with the short install steps. Rama checks the draft and publishes it.
+
+Intel Macs get no installer from Actions (the PyInstaller sidecar is built for the runner's own
+architecture); they build on the Mac itself (14.2).
 
 The repo is public, and standard GitHub-hosted runners are free for public repos (macOS included), so
 both platforms can be built on Actions. Check GitHub's current billing docs before relying on it.
@@ -960,6 +967,13 @@ Windows:
 
 Updates: quit the app from the tray and install the new version over it. Data in the app folder
 stays. Auto-update with `tauri-plugin-updater` can be added in M8.
+
+### 14.5 Version
+
+The app version lives in `analyst/__init__.py`, `desktop/src-tauri/tauri.conf.json`,
+`desktop/src-tauri/Cargo.toml` and `Cargo.lock`, `desktop/package.json` and `package-lock.json`.
+`python packaging/version.py` checks they agree (a test does too); `--bump X.Y.Z` writes a new one
+into all of them. Release steps: bump, merge to `main`, `git tag vX.Y.Z`, `git push origin vX.Y.Z`.
 
 ## 15. Security
 

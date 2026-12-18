@@ -1,0 +1,84 @@
+name: Release
+
+# Push a tag like v0.3.0 (it must match packaging/version.py). Builds the Mac (Apple Silicon) and
+# Windows installers and attaches them to a draft GitHub Release. Rama reviews the draft, then
+# publishes it. BLUEPRINT section 14.3.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write  # tauri-action creates the draft release and uploads the installers
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.platform }}
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Tag matches the app version
+        run: python packaging/version.py --tag "${{ github.ref_name }}"
+
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Tests
+        run: python -m pytest -q
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            desktop/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "desktop/src-tauri -> target"
+
+      - name: Build the engine sidecar (web UI + PyInstaller)
+        run: python packaging/build_sidecar.py
+
+      - name: Smoke test the sidecar
+        run: python packaging/smoke_test.py
+
+      - run: npm ci
+        working-directory: desktop
+
+      - uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: desktop
+          tagName: ${{ github.ref_name }}
+          releaseName: Social Analyst ${{ github.ref_name }}
+          releaseDraft: true
+          prerelease: false
+          releaseBody: |
+            Download the installer for your computer below.
+
+            - **Mac (Apple Silicon, M1 or newer):** the `.dmg` file
+            - **Windows 10 or 11 (64-bit):** the `-setup.exe` file
+
+            The app is not signed yet, so the system warns the first time:
+
+            - **Mac:** open the `.dmg`, drag Social Analyst to Applications, and open it. When macOS blocks it, open
+              System Settings > Privacy & Security, scroll down, click **Open Anyway**, and enter your Mac password.
+            - **Windows:** when "Windows protected your PC" appears, click **More info**, then **Run anyway**.
+
+            Updating: quit Social Analyst from the tray or menu bar icon first, then install the new version over the
+            old one. Your data stays. Full guide: see "Install" in the README.

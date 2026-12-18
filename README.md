@@ -19,6 +19,57 @@ already work and are tested (`python -m pytest -q`). The rest is built step by s
 
 Progress is tracked in the ROADMAP.
 
+## Install
+
+Download the installer from the latest [GitHub Release](https://github.com/ramaputra1/creator-analyst/releases):
+
+| Computer | File |
+| --- | --- |
+| Mac with Apple Silicon (M1 or newer) | `Social.Analyst_<version>_aarch64.dmg` |
+| Windows 10 or 11, 64-bit | `Social.Analyst_<version>_x64-setup.exe` |
+
+Intel Macs: there is no ready-made installer; build it on that Mac (see "Desktop app" below).
+
+The app is not signed with an Apple or Microsoft certificate yet, so the system warns the first time.
+
+**Mac**
+
+1. Open the `.dmg` and drag **Social Analyst** to **Applications**.
+2. Open Social Analyst from Applications. macOS says it cannot verify the app: click **Done**.
+   (Right-click > Open no longer skips this since macOS 15 Sequoia.)
+3. Open **System Settings > Privacy & Security**, scroll down to the message about Social Analyst,
+   click **Open Anyway**, and enter your Mac password. After this it opens normally.
+4. Terminal alternative: `xattr -dr com.apple.quarantine "/Applications/Social Analyst.app"`
+
+**Windows**
+
+1. Run the `-setup.exe`. SmartScreen shows "Windows protected your PC".
+2. Click **More info**, then **Run anyway**, and follow the setup.
+3. WebView2 is installed automatically if it is missing (Windows 11 already has it).
+
+**First start**: the app opens a small "Starting…" window while the engine unpacks (10-20 seconds the
+first time), then the Welcome page. Closing the window keeps the app running in the tray (menu bar on
+Mac) so schedules keep working; quit from the tray icon.
+
+**Updating**: quit Social Analyst from the tray icon, then install the new version over the old one.
+Your data (database, settings, logs, backups) is kept in the app data folder:
+`~/Library/Application Support/com.rama.socialanalyst` on Mac, `%APPDATA%\com.rama.socialanalyst` on
+Windows. Secrets stay in the system keychain.
+
+**Uninstalling**: delete the app (Mac) or use Settings > Apps (Windows). The data folder above and the
+keychain entries stay until you delete them.
+
+### Making a release (maintainer)
+
+```bash
+python packaging/version.py --bump 0.4.0      # one version in every file
+# review, commit, push, merge to main, then on main:
+git tag v0.4.0 && git push origin v0.4.0      # starts .github/workflows/release.yml
+```
+
+The workflow tests, builds the Mac and Windows installers, and attaches them to a **draft** release.
+Check the draft on GitHub, then press Publish.
+
 ## Try it now with sample data
 
 ```bash
@@ -48,8 +99,8 @@ python packaging/smoke_test.py           # the built engine starts, answers, and
 cd desktop && npm run tauri build        # .app and .dmg in desktop/src-tauri/target/release/bundle/
 ```
 
-The app is ad-hoc signed, not notarized: the first time, open it with right-click > Open (or allow it
-in System Settings > Privacy & Security). For development, `ANALYST_BACKEND_CMD="python -m analyst"
+The app is ad-hoc signed, not notarized. An app built on the same Mac opens without a warning; a
+downloaded one needs Open Anyway (see "Install"). For development, `ANALYST_BACKEND_CMD="python -m analyst"
 npm run tauri dev` runs the engine from source (see AGENTS.md).
 
 ## Keys and accounts
