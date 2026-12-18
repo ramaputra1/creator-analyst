@@ -253,3 +253,86 @@ def ai_cost_month(conn: sqlite3.Connection, today: dt.date) -> float:
     """AI spend in today's calendar month (US$), from ai_usage (every AI call)."""
     from analyst.ai import registry
     return registry.month_cost(conn, today)
+
+
+# ---- Outcome tracker numbers (BLUEPRINT section 9.4) ------------------------------------------
+
+def snapshot_on(conn: sqlite3.Connection, platform: str, post_id: str, day: dt.date) -> sqlite3.Row | None:
+    """The latest lifetime snapshot dated on or before `day`."""
+    return conn.execute(
+        "SELECT * FROM post_snapshots WHERE platform=? AND post_id=? AND date<=? ORDER BY date DESC LIMIT 1",
+        (platform, post_id, day.isoformat())).fetchone()
+
+
+def window_metrics(conn: sqlite3.Connection, platform: str, post_id: str, start: dt.date, end: dt.date,
+                   max_gap_days: int = 2) -> dict | None:
+    """Views and engaged views gained between `start` and `end`, plus avg_view_pct at `end`.
+
+    None when there is no snapshot within `max_gap_days` of either end (data missing)."""
+    a, b = snapshot_on(conn, platform, post_id, start), snapshot_on(conn, platform, post_id, end)
+    if not b or (end - _d(b["date"])).days > max_gap_days:
+        return None
+    if a and (start - _d(a["date"])).days > max_gap_days:
+        return None
+    if not a:
+        # No snapshot at the start counts as 0 only for a post published inside the window.
+        post = conn.execute("SELECT published_at FROM posts WHERE platform=? AND post_id=?",
+                            (platform, post_id)).fetchone()
+        if not post or not post["published_at"] or _d(post["published_at"]) < start - dt.timedelta(days=max_gap_days):
+            return None
+
+    def gained(field: str) -> int | None:
+        if b[field] is None:
+            return None
+        return max(0, b[field] - ((a[field] or 0) if a else 0))
+
+    return {"views": gained("views"), "engaged_views": gained("engaged_views"), "avg_view_pct": b["avg_view_pct"]}
+
+
+def control_candidates(conn: sqlite3.Connection, platform: str, post_id: str, day: dt.date,
+                       changed_days: int = 28) -> list[str]:
+    """Same format, age 0.5-2x this post's age on `day`, not changed in the last `changed_days`, no campaign."""
+    post = conn.execute("SELECT format, published_at FROM posts WHERE platform=? AND post_id=?",
+                        (platform, post_id)).fetchone()
+    if not post or not post["published_at"]:
+        return []
+    age = max(1, (day - _d(post["published_at"])).days)
+    since = (day - dt.timedelta(days=changed_days)).isoformat()
+    changed = {r[0] for r in conn.execute(
+        "SELECT post_id FROM proposals WHERE platform=? AND executed_at IS NOT NULL AND executed_at>=? "
+        "AND kind IN ('title','description','tags','thumbnail')", (platform, since))}
+    out = []
+    for r in conn.execute("SELECT post_id, published_at FROM posts WHERE platform=? AND format IS ? AND post_id<>? "
+                          "AND campaign_id IS NULL AND published_at IS NOT NULL",
+                          (platform, post["format"], post_id)):
+        other_age = (day - _d(r["published_at"])).days
+        if 0.5 * age <= other_age <= 2 * age and r["post_id"] not in changed:
+            out.append(r["post_id"])
+    return out
+
+
+def control_median(conn: sqlite3.Connection, platform: str, post_ids: list[str], start: dt.date,
+                   end: dt.date) -> tuple[float | None, int]:
+    """Median views gained by the control posts in the window, and how many had data."""
+    vals = [w["views"] for pid in post_ids
+            if (w := window_metrics(conn, platform, pid, start, end)) and w["views"] is not None]
+    return (median(vals) if vals else None), len(vals)
+
+
+def outcome_effect(before: float | None, after: float | None, control_before: float | None,
+                   control_after: float | None) -> float | None:
+    """effect = (after / before) / (control_after / control_before) - 1; None when any part is 0 or missing."""
+    if not before or after is None or not control_before or not control_after:
+        return None
+    return round((after / before) / (control_after / control_before) - 1, 4)
+
+
+def outcome_verdict(effect: float | None, views_after: int | None, controls: int, rules: dict) -> str:
+    threshold = rules.get("threshold_pct", 10) / 100
+    if effect is None or controls < 3 or (views_after or 0) < rules.get("min_views", 200):
+        return "insufficient_data"
+    if effect >= threshold:
+        return "helped"
+    if effect <= -threshold:
+        return "hurt"
+    return "neutral"

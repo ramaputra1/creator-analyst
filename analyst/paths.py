@@ -37,6 +37,13 @@ def backups_dir() -> Path:
     return data_dir() / "backups"
 
 
+def thumbnails_dir() -> Path:
+    """Uploaded thumbnails and the old ones saved before a change (so Revert can put them back)."""
+    path = data_dir() / "thumbnails"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 def legacy_config_path() -> Path:
     """config.yaml from the old server mode. Imported once into settings, see settings.py."""
     env = os.environ.get("ANALYST_CONFIG")

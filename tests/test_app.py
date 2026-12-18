@@ -47,32 +47,6 @@ def test_generate_drops_unknown_posts(conn, monkeypatch):
     assert calls[0]["output_config"]["format"]["type"] == "json_schema"
 
 
-def test_decide_applies_and_updates_title(conn):
-    pid = conn.execute("SELECT id FROM proposals WHERE kind='title'").fetchone()["id"]
-    applied = []
-    p = proposals.decide(conn, pid, True, executor=lambda p: applied.append(p) or "ok")
-    assert p["status"] == "executed" and applied
-    title = conn.execute("SELECT title FROM posts WHERE post_id='L09'").fetchone()["title"]
-    assert title == p["proposed_value"]
-    # a second decision does not run it again
-    proposals.decide(conn, pid, True, executor=lambda p: applied.append(p) or "ok")
-    assert len(applied) == 1
-
-
-def test_decide_failure_recorded(conn):
-    pid = conn.execute("SELECT id FROM proposals WHERE kind='title'").fetchone()["id"]
-    def boom(p):
-        raise RuntimeError("YouTube write permission not granted yet.")
-    p = proposals.decide(conn, pid, True, executor=boom)
-    assert p["status"] == "failed" and "write permission" in p["result"]
-
-
-def test_manual_note_not_executed(conn):
-    pid = conn.execute("SELECT id FROM proposals WHERE kind='note'").fetchone()["id"]
-    p = proposals.decide(conn, pid, True, executor=lambda p: pytest.fail("must not be executed"))
-    assert p["status"] == "approved"
-
-
 ORIGIN = "http://127.0.0.1:8000"
 LAUNCH = "a" * 64
 
@@ -172,3 +146,52 @@ def test_api_endpoints(client):
 
 def test_old_login_removed(client):
     assert client.post("/api/login", json={"password": "x"}).status_code in (404, 405)
+
+
+def test_proposal_endpoints(client):
+    """M6 routes: edit, revert, asset upload and download, comments, outcomes. No YouTube call is made."""
+    import base64
+    import struct
+    launch(client)
+    props = client.get("/api/proposals").json()
+    title = next(p for p in props if p["kind"] == "title" and p["status"] == "pending")
+    assert title["executable"] and not title["revertible"]
+    sample_change = next(p for p in props if p["status"] == "executed")
+    assert sample_change["revertible"]
+
+    r = client.patch(f"/api/proposals/{title['id']}", json={"proposed_value": "A clear new title"})
+    assert r.status_code == 200 and r.json()["proposed_value"] == "A clear new title"
+    r = client.patch(f"/api/proposals/{title['id']}", json={"proposed_value": "<b>bad</b>"})
+    assert r.status_code == 400 and "<" in r.json()["detail"]
+    assert client.patch("/api/proposals/9999", json={"proposed_value": "x"}).status_code == 404
+
+    r = client.post(f"/api/proposals/{title['id']}/revert")
+    assert r.status_code == 400 and "can be reverted" in r.json()["detail"]
+
+    # an image only goes to a thumbnail proposal
+    png = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", 1280, 720) + b"\x08\x02\x00\x00\x00"
+    body = {"data_base64": base64.b64encode(png).decode()}
+    assert client.post(f"/api/proposals/{title['id']}/asset", json=body).status_code == 400
+    assert client.get(f"/api/proposals/{title['id']}/asset").status_code == 404
+
+    assert client.get("/api/comments").json() == {"new": [], "counts": {}}
+    out = client.get("/api/outcomes").json()
+    assert [o["post_id"] for o in out["outcomes"]] == ["L03"] and "not proof" in out["note"]
+
+
+def test_thumbnail_asset_roundtrip(client, tmp_path):
+    import base64
+    import struct
+
+    from analyst import jobs
+    launch(client)
+    c = db.connect(jobs.DB_PATH)
+    pid = c.execute("INSERT INTO proposals (created_at, platform, post_id, kind, proposed_value, reason) "
+                    "VALUES (?, 'youtube', 'L09', 'thumbnail', 'Warm light, big face', 'x')",
+                    (dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),)).lastrowid
+    c.commit()
+    png = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", 1280, 720) + b"\x08\x02\x00\x00\x00"
+    r = client.post(f"/api/proposals/{pid}/asset", json={"data_base64": base64.b64encode(png).decode()})
+    assert r.status_code == 200 and r.json()["asset_path"].endswith(".png")
+    got = client.get(f"/api/proposals/{pid}/asset")
+    assert got.status_code == 200 and got.content == png

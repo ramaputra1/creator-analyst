@@ -167,7 +167,7 @@ export function YouTubeConnect({ conn, onChange }: { conn: Connections["youtube"
           {conn.display_name ? <span className="font-medium">{conn.display_name}</span> : <span className="text-[var(--text-secondary)]">No channel yet</span>}
           {connected && (
             <span className="block text-xs text-[var(--text-secondary)]">
-              {conn.can_write ? "Read and change titles, descriptions, tags" : "Read only"}
+              {conn.can_write ? "Read and apply approved changes" : "Read only"}
               {conn.last_ok_at && ` · last OK ${fmtDateTime(conn.last_ok_at)}`}
             </span>
           )}
@@ -182,7 +182,7 @@ export function YouTubeConnect({ conn, onChange }: { conn: Connections["youtube"
         <p className="text-sm font-medium">2. Sign in with the Google account that owns the channel</p>
         <div className="mt-2 flex flex-wrap gap-2">
           <Button onClick={() => connect(false)} disabled={!conn.client_json_set || busy}>{connected ? "Connect again" : "Connect YouTube"}</Button>
-          <Button variant="secondary" onClick={() => connect(true)} disabled={!conn.client_json_set || busy}>Allow changing titles, descriptions, tags</Button>
+          <Button variant="secondary" onClick={() => connect(true)} disabled={!conn.client_json_set || busy}>Allow applying approved changes</Button>
           {connected && <Button variant="secondary" onClick={test}>Test</Button>}
           {connected && <Button variant="danger" onClick={disconnect}>Disconnect</Button>}
         </div>

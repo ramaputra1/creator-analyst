@@ -28,6 +28,7 @@ const JOBS: Record<string, string> = {
   report: "Weekly report + proposals",
   backup: "Back up the database",
   refresh_tokens: "Refresh Instagram and TikTok logins",
+  outcomes: "Check the effect of applied changes",
 };
 
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((d) => ({

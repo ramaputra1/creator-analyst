@@ -118,8 +118,60 @@ export type Proposal = {
   result: string | null;
   post_title: string | null;
   post_url: string | null;
+  post_thumbnail: string | null;
   executable: boolean;
+  revertible: boolean;
+  target_id: string | null;
+  asset_path: string | null;
+  approved_via: string | null;
+  executed_at: string | null;
+  reverted_at: string | null;
 };
+
+export type ViewerComment = {
+  platform: string;
+  comment_id: string;
+  post_id: string;
+  post_title: string | null;
+  author: string | null;
+  text: string | null;
+  published_at: string | null;
+  like_count: number | null;
+};
+
+export type Comments = { new: ViewerComment[]; counts: Record<string, number> };
+
+export type Window = { views: number | null; engaged_views: number | null; avg_view_pct: number | null } | null;
+
+export type OutcomeCheck = {
+  day: number;
+  window: [string, string];
+  after: Window;
+  control_after: number | null;
+  control_count: number;
+  effect: number | null;
+  verdict: string;
+};
+
+export type Outcome = {
+  proposal_id: number;
+  applied_at: string;
+  platform: string;
+  post_id: string;
+  kind: string;
+  current_value: string | null;
+  proposed_value: string;
+  status: string;
+  post_title: string | null;
+  post_url: string | null;
+  baseline: { date: string; age_days: number | null; before: Window; controls: string[]; control_before: number | null; control_count: number };
+  check_7: OutcomeCheck | null;
+  check_14: OutcomeCheck | null;
+  verdict: string | null;
+  verdict_note: string | null;
+};
+
+export type Outcomes = { outcomes: Outcome[]; note: string; rules: { min_views: number; threshold_pct: number }; today: string };
 
 export type ChatMessage = { id: number; created_at: string; source: string; role: "user" | "assistant"; content: string; cost_usd?: number | null };
 

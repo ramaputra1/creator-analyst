@@ -80,8 +80,8 @@ def proposal_text(p: dict) -> str:
     if p.get("post_title"):
         lines.append(f"Video: {p['post_title']}")
     if p.get("current_value"):
-        lines.append(f"Current: {p['current_value']}")
-    lines.append(f"Proposed: {p['proposed_value']}")
+        lines.append(("Comment: " if p["kind"] == "comment_reply" else "Current: ") + p["current_value"])
+    lines.append(("Reply: " if p["kind"] == "comment_reply" else "Proposed: ") + p["proposed_value"])
     if p.get("reason"):
         lines.append(f"Reason: {p['reason']}")
     if p["status"] != "pending":
@@ -95,6 +95,32 @@ def proposal_buttons(p: dict) -> dict | None:
     return {"inline_keyboard": [[
         {"text": "Approve", "callback_data": f"ok:{p['id']}"},
         {"text": "Reject", "callback_data": f"no:{p['id']}"},
+    ]]}
+
+
+CONFIRM = {
+    "title": "This will change the title on YouTube. Apply it?",
+    "description": "This will change the description opening on YouTube. Apply it?",
+    "tags": "This will change the tags on YouTube. Apply it?",
+    "thumbnail": "This will replace the thumbnail on YouTube. Apply it?",
+    "comment_reply": "This will post the reply publicly on YouTube. Post it?",
+    "playlist": "This will add the video to the playlist on YouTube. Apply it?",
+}
+
+
+def needs_confirm(p: dict) -> bool:
+    """Write actions get a second tap in Telegram (BLUEPRINT section 11)."""
+    return bool(p.get("executable")) and p["kind"] in CONFIRM
+
+
+def confirm_text(p: dict) -> str:
+    return proposal_text(p) + "\n\n" + CONFIRM[p["kind"]]
+
+
+def confirm_buttons(p: dict) -> dict:
+    return {"inline_keyboard": [[
+        {"text": "Yes, apply", "callback_data": f"yes:{p['id']}"},
+        {"text": "Cancel", "callback_data": f"back:{p['id']}"},
     ]]}
 
 

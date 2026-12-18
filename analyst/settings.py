@@ -84,6 +84,7 @@ TYPES: dict[str, Any] = {
     "cache.meta_metrics": dict[str, list[str]],
     "outcomes": OutcomeRules,
     "youtube.reporting_jobs": list[str],
+    "youtube.playlists": list[dict[str, str]],
 }
 
 DEFAULTS: dict[str, Any] = {
@@ -118,6 +119,7 @@ DEFAULTS: dict[str, Any] = {
     "cache.meta_metrics": {},
     "outcomes": {"min_views": 200, "threshold_pct": 10},
     "youtube.reporting_jobs": [],
+    "youtube.playlists": [],
 }
 
 _ADAPTERS = {key: TypeAdapter(typ) for key, typ in TYPES.items()}
