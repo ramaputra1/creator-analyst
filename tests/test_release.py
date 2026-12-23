@@ -60,5 +60,15 @@ def test_release_workflow_steps():
     wf = (ROOT / ".github/workflows/release.yml").read_text()
     for needed in ("tags:", '"v*"', "contents: write", "macos-latest", "windows-latest",
                    "packaging/version.py --tag", "packaging/build_sidecar.py", "packaging/smoke_test.py",
-                   "tauri-apps/tauri-action@v1", "projectPath: desktop", "releaseDraft: true", "python -m pytest"):
+                   "tauri-apps/tauri-action@v1", "projectPath: desktop", "releaseDraft: true", "python -m pytest",
+                   "Social Analyst.app/Contents/MacOS/analyst-backend"):
         assert needed in wf, needed
+
+
+def test_mac_bundle_has_no_hardened_runtime():
+    """Hardened runtime + ad-hoc signing makes macOS refuse the sidecar's bundled Python library
+    ("different Team IDs"), so the engine dies inside the installed app. Turn it back on only together
+    with real signing, notarization, and the disable-library-validation entitlement."""
+    import json
+    conf = json.loads((ROOT / "desktop/src-tauri/tauri.conf.json").read_text())
+    assert conf["bundle"]["macOS"] == {"signingIdentity": "-", "hardenedRuntime": False}

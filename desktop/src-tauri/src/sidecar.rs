@@ -150,6 +150,21 @@ fn command(app: &AppHandle) -> Result<tauri_plugin_shell::process::Command, Stri
         .map_err(|e| format!("sidecar not found: {e}"))
 }
 
+/// `<data>/runtime`, emptied of folders that an engine left behind when it was killed (PyInstaller
+/// names them `_MEI...`; a clean exit removes its own). Only one engine runs at a time.
+pub fn runtime_dir(data: &std::path::Path) -> Result<String, String> {
+    let runtime = data.join("runtime");
+    if let Ok(entries) = std::fs::read_dir(&runtime) {
+        for entry in entries.flatten() {
+            if entry.file_name().to_string_lossy().starts_with("_MEI") {
+                let _ = std::fs::remove_dir_all(entry.path());
+            }
+        }
+    }
+    std::fs::create_dir_all(&runtime).map_err(|e| format!("cannot create {}: {e}", runtime.display()))?;
+    Ok(runtime.to_string_lossy().to_string())
+}
+
 /// Start the engine; when it prints READY, open its page in the main window.
 pub fn start(app: &AppHandle) {
     if let Err(message) = try_start(app) {
@@ -161,6 +176,7 @@ fn try_start(app: &AppHandle) -> Result<(), String> {
     let token = random_hex(32)?;
     let data = data_dir(app)?;
     std::fs::create_dir_all(&data).map_err(|e| format!("cannot create {}: {e}", data.display()))?;
+    let runtime = runtime_dir(&data)?;
 
     let (mut rx, child) = command(app)?
         .args(["serve", "--port", "0", "--stdin-watch"])
@@ -169,6 +185,12 @@ fn try_start(app: &AppHandle) -> Result<(), String> {
         .env("ANALYST_PARENT_PID", std::process::id().to_string())
         .env("PYTHONUNBUFFERED", "1")
         .env("PYTHONUTF8", "1")
+        // The one-file engine unpacks Python into the temp folder. macOS deletes temp files that were
+        // not touched for 3 days (Windows Storage Sense can too), which breaks an engine that runs for
+        // days, for example HTTPS fails once certifi's cacert.pem is gone. Unpack under the data folder.
+        .env("TMPDIR", &runtime)
+        .env("TMP", &runtime)
+        .env("TEMP", &runtime)
         .spawn()
         .map_err(|e| format!("The engine could not be started: {e}"))?;
     log::info!("engine started, pid {}", child.pid());
@@ -353,5 +375,18 @@ mod tests {
             Some(("/a b/python".into(), vec!["-m".into(), "analyst".into()]))
         );
         assert_eq!(split_command("'/x y/py'"), Some(("/x y/py".into(), vec![])));
+    }
+
+    #[test]
+    fn runtime_dir_is_made_and_old_unpacked_folders_go() {
+        let data = std::env::temp_dir().join(format!("sa-runtime-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        std::fs::create_dir_all(data.join("runtime/_MEI123abc/certifi")).unwrap();
+        std::fs::write(data.join("runtime/keep.txt"), "x").unwrap();
+        let path = runtime_dir(&data).unwrap();
+        assert_eq!(std::path::PathBuf::from(&path), data.join("runtime"));
+        assert!(!data.join("runtime/_MEI123abc").exists());
+        assert!(data.join("runtime/keep.txt").exists());
+        std::fs::remove_dir_all(&data).unwrap();
     }
 }

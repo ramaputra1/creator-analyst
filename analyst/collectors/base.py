@@ -56,7 +56,16 @@ class HTTP:
 
     def __init__(self, base: str, transport: httpx.BaseTransport | None = None, headers: dict | None = None):
         self.base = base.rstrip("/")
-        self.client = httpx.Client(timeout=TIMEOUT, transport=transport, headers=headers or {})
+        self._transport, self._headers = transport, headers or {}
+        self._client: httpx.Client | None = None
+
+    @property
+    def client(self) -> httpx.Client:
+        # Made on first use: building a collector (to ask is_configured) must never fail, so that one
+        # platform's network or TLS problem is caught and recorded inside its own collect().
+        if self._client is None:
+            self._client = httpx.Client(timeout=TIMEOUT, transport=self._transport, headers=self._headers)
+        return self._client
 
     def request(self, method: str, path: str, **kwargs) -> dict:
         url = path if path.startswith("https://") else f"{self.base}/{path.lstrip('/')}"
