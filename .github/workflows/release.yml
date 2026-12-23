@@ -82,3 +82,9 @@ jobs:
 
             Updating: quit Social Analyst from the tray or menu bar icon first, then install the new version over the
             old one. Your data stays. Full guide: see "Install" in the README.
+
+      # Bundling signs the sidecar again; a wrong signature makes the engine fail only inside the app.
+      # The release is still a draft, so a failure here keeps a broken build from being published.
+      - name: Smoke test the engine inside the Mac app
+        if: runner.os == 'macOS'
+        run: python packaging/smoke_test.py "desktop/src-tauri/target/release/bundle/macos/Social Analyst.app/Contents/MacOS/analyst-backend"

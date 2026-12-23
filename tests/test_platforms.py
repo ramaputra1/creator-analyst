@@ -382,3 +382,31 @@ def test_new_settings_validate(conn):
         settings.set(conn, "facebook.page_id", "not-a-number")
     settings.set(conn, "cache.meta_metrics", {"ig_reel": ["views"]})
     assert json.dumps(settings.get(conn, "cache.meta_metrics"))
+
+
+def test_building_collectors_does_no_network_setup(monkeypatch):
+    """A broken TLS setup (for example deleted certificate files) fails inside collect(), per platform,
+    instead of stopping the whole collect job while the collectors are built."""
+    import httpx
+
+    def broken(*a, **kw):
+        raise FileNotFoundError(2, "No such file or directory")
+    monkeypatch.setattr(httpx, "Client", broken)
+    for collector in jobs._other_collectors():
+        assert collector.is_configured() in (True, False)
+    with pytest.raises(FileNotFoundError):
+        base.HTTP("https://example.invalid").client  # noqa: B018 - the property makes the client
+
+
+def test_tls_failure_on_one_platform_is_recorded_not_raised(tmp_path, monkeypatch):
+    path = tmp_path / "tls.db"
+    monkeypatch.setattr(jobs, "DB_PATH", str(path))
+    secrets.set_secret("instagram_token", "IGQ" + "x" * 40)
+
+    def broken(*a, **kw):
+        raise FileNotFoundError(2, "No such file or directory")
+    monkeypatch.setattr(httpx, "Client", broken)
+    detail = jobs.collect(TODAY)
+    # every connected platform failed, so the job itself is marked failed, with each reason listed
+    assert detail == "failed: Instagram: failed ([Errno 2] No such file or directory)"
+    assert accounts.get(db.connect(path), "instagram")["status"] == "error"

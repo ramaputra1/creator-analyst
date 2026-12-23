@@ -770,7 +770,7 @@ one axis per chart. Status always uses an icon + text, never color alone.
 
 | Page | Contents | Changes |
 | --- | --- | --- |
-| Welcome | NEW. First-run wizard: 1) choose the AI and enter its key, 2) connect YouTube, 3) Telegram (optional), 4) first data collection | |
+| Welcome | First-run wizard, every step optional: 1) choose the AI and enter its key (says what works without it), 2) connect your accounts (YouTube, Instagram, Facebook Page, TikTok; open the ones you use), 3) Telegram, 4) first data collection (only when an account is connected). A step shows a check mark only when something was set up, otherwise "skipped". Each form explains in plain words why it is needed, with a "How do I get this?" guide. | |
 | Overview | KPIs, trends, YPP progress | Add a connection status card, AI cost this month, a warning when data is older than 24 hours |
 | Content | Post table vs median | Platform and format filters; post detail panel: snapshot chart, retention, proposal history |
 | Reports | Report list | Write report now button with a cost estimate |
@@ -904,8 +904,19 @@ The engine's stdout is only for protocol lines. Every log goes to stderr and `lo
   discovery documents.
 - Windows needs the `tzdata` package for time zones and `PYTHONUTF8=1` for non-ASCII text.
 - Paths can contain spaces ("Application Support", Windows user names). Always use `pathlib`.
+- The shell sets `TMPDIR`, `TMP`, and `TEMP` for the engine to `<data>/runtime`, and removes leftover
+  `_MEI*` folders there before each start. PyInstaller unpacks into the temp folder, and macOS deletes
+  temp files not touched for 3 days (Windows Storage Sense can too), so an engine running for days lost
+  files such as certifi's `cacert.pem` and every HTTPS call failed.
+- `collectors/base.HTTP` makes its `httpx.Client` on first use, so building a collector never fails and
+  a network or TLS problem is recorded per platform inside `collect()`.
 - A PyInstaller single-file binary takes a few seconds to start because it extracts to a temp folder.
   The splash covers that delay. If antivirus gets in the way, switch to onedir mode + `bundle.resources`.
+- macOS: `bundle.macOS.hardenedRuntime` is `false`. With hardened runtime, the ad-hoc signed sidecar
+  cannot load the Python library PyInstaller unpacks ("different Team IDs"), so the engine exits with
+  code 255 inside the installed app while the unbundled binary works. Real signing and notarization
+  (M8) need hardened runtime back on plus the `com.apple.security.cs.disable-library-validation`
+  entitlement. `release.yml` smoke-tests the engine inside the `.app` to catch this.
 - Bump the version in `tauri.conf.json` on every release, and quit the app from the tray before
   installing a new version, so the old sidecar gets replaced too.
 

@@ -5,7 +5,7 @@ import {
   fmtDate, fmtInt, type AiProviderName, type AiProviders, type Connection, type Connections, type CsvPreview,
   type SecretStatus,
 } from "../api";
-import { Badge, Button, Field, Note, Select, TextInput, useApi } from "./ui";
+import { Badge, Button, Field, Guide, Note, Select, TextInput, useApi } from "./ui";
 
 // Status is shown with an icon and text, never color alone (BLUEPRINT section 12).
 const STATUS: Record<string, { icon: string; text: string; tone: string }> = {
@@ -175,18 +175,41 @@ export function YouTubeConnect({ conn, onChange }: { conn: Connections["youtube"
         <StatusBadge status={conn.status} />
       </div>
       <Problem account={conn} />
-      <Field label="1. Google OAuth client (JSON)" hint={conn.client_json_set ? "Saved. Upload again to replace it." : "Desktop-type client from Google Cloud. See docs/SETUP-API.md."}>
+      {!connected && (
+        <p className="text-sm text-[var(--text-secondary)]">
+          YouTube only shares a channel's private numbers (watch time, retention, traffic sources) after its owner signs
+          in with Google. Google requires each app to bring its own sign-in key, a small file you create once for free
+          in Google Cloud (about 10 minutes). Then you sign in, and the app reads your channel from then on.
+        </p>
+      )}
+      <Field label="1. Google sign-in file (client_secret.json)" hint={conn.client_json_set ? "Saved. Upload again to replace it." : "Not uploaded yet."}>
         <input type="file" accept="application/json,.json" onChange={upload} className="text-sm" />
       </Field>
+      {!conn.client_json_set && (
+        <Guide title="How do I get this file?">
+          <ol className="list-decimal space-y-1.5 pl-5">
+            <li>Open <b>console.cloud.google.com</b> and sign in. Create a new project, for example <code>social-analyst</code>.</li>
+            <li><b>APIs &amp; Services &gt; Library</b>: enable <b>YouTube Data API v3</b>, <b>YouTube Analytics API</b>, and <b>YouTube Reporting API</b>.</li>
+            <li><b>Google Auth Platform</b> (OAuth consent screen): choose <b>External</b>, enter an app name and your email. Under Audience, set the status to <b>In production</b> (in Testing the sign-in expires every 7 days).</li>
+            <li><b>Clients &gt; Create client</b>: type <b>Desktop app</b>. Download the JSON file.</li>
+            <li>Upload that file above, then delete it from Downloads: the app keeps it in the keychain.</li>
+          </ol>
+          <p>When you sign in, Google says "Google hasn't verified this app". That is expected for an app you made yourself: click <b>Advanced</b>, then <b>Go to social-analyst</b>.</p>
+        </Guide>
+      )}
       <div>
         <p className="text-sm font-medium">2. Sign in with the Google account that owns the channel</p>
+        {!conn.client_json_set && <p className="mt-1 text-xs text-[var(--text-secondary)]">Upload the file in step 1 first; the buttons turn on after that.</p>}
         <div className="mt-2 flex flex-wrap gap-2">
           <Button onClick={() => connect(false)} disabled={!conn.client_json_set || busy}>{connected ? "Connect again" : "Connect YouTube"}</Button>
           <Button variant="secondary" onClick={() => connect(true)} disabled={!conn.client_json_set || busy}>Allow applying approved changes</Button>
           {connected && <Button variant="secondary" onClick={test}>Test</Button>}
           {connected && <Button variant="danger" onClick={disconnect}>Disconnect</Button>}
         </div>
-        <p className="mt-1 text-xs text-[var(--text-secondary)]">Changes are only made after you approve each proposal.</p>
+        <p className="mt-1 text-xs text-[var(--text-secondary)]">
+          Connect YouTube gives read-only access. Allow applying approved changes also lets the app change a title,
+          description, tags, or thumbnail, and only after you approve that proposal.
+        </p>
       </div>
       {msg && <Note tone={msg.tone}>{msg.text}</Note>}
     </div>
@@ -241,9 +264,22 @@ export function TelegramConnect({ conn, secrets, onChange }: {
         <StatusBadge status={conn.status} />
       </div>
       <Problem account={conn} />
-      <SecretField name="telegram_bot_token" label="1. Bot token" hint="From @BotFather: send /newbot and copy the token." status={secrets} onSaved={() => void onChange()} />
+      <SecretField name="telegram_bot_token" label="1. Bot token" hint="The key of your own Telegram bot." status={secrets} onSaved={() => void onChange()} />
+      {!conn.token_set && (
+        <Guide title="How do I make a bot?">
+          <ol className="list-decimal space-y-1.5 pl-5">
+            <li>In Telegram, open a chat with <b>@BotFather</b> (the official bot with a blue check mark).</li>
+            <li>Send <code>/newbot</code>, then choose a name and a username ending in <code>bot</code>.</li>
+            <li>BotFather replies with a token like <code>123456789:AA…</code>. Copy it into the field above.</li>
+          </ol>
+        </Guide>
+      )}
       <div>
         <p className="text-sm font-medium">2. Pair your chat</p>
+        <p className="mt-1 text-xs text-[var(--text-secondary)]">
+          Anyone can find a Telegram bot and message it, so the app needs to know which chat is yours. Show a code here,
+          send it to your bot, and from then on the bot only answers you and ignores everyone else.
+        </p>
         <div className="mt-2 flex items-center gap-3">
           <Button variant="secondary" onClick={pair} disabled={!conn.token_set}>{conn.paired ? "Pair again" : "Show pairing code"}</Button>
           {code && left > 0 && (

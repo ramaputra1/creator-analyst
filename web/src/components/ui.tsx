@@ -196,3 +196,13 @@ export function Note({ children, tone = "info" }: { children: ReactNode; tone?: 
   }[tone];
   return <p className={`rounded-lg p-3 text-sm ${styles}`}>{children}</p>;
 }
+
+/** A "How do I get this?" box that opens on click: step-by-step help next to a form field. */
+export function Guide({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <details className="rounded-lg border border-black/10 p-3 text-sm dark:border-white/15">
+      <summary className="cursor-pointer font-medium text-[var(--series-1)]">{title}</summary>
+      <div className="mt-2 space-y-2 text-[var(--text-secondary)]">{children}</div>
+    </details>
+  );
+}
