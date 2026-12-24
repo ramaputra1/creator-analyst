@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { api, fmt, fmtDate, fmtInt, fmtUsd, PLATFORM_LABEL, type Daily, type Post, type Proposal, type Summary } from "../api";
+import { api, CLOUD, fmt, fmtDate, fmtInt, fmtUsd, PLATFORM_LABEL, type Daily, type Post, type Proposal, type Summary } from "../api";
 import { DailyBars, RetentionRow, TrendLine } from "../components/charts";
 import { Button, Card, Empty, ErrorNote, Loading, Meter, PageHeader, StatTile, useApi } from "../components/ui";
 
@@ -88,12 +88,13 @@ export default function Overview() {
       <PageHeader
         title="Overview"
         subtitle={yt?.data_until ? `YouTube data through ${fmtDate(yt.data_until)} (YouTube lags 2–3 days)` : "No daily data yet"}
-        actions={<Button variant="secondary" onClick={collect}>Collect data now</Button>}
+        actions={CLOUD ? undefined : <Button variant="secondary" onClick={collect}>Collect data now</Button>}
       />
       {msg && <p className="mb-4 text-sm text-[var(--text-secondary)]">{msg}</p>}
 
       {!s.accounts.length ? (
-        <Empty>No data yet. Connect an account on the <Link className="underline" to="/settings">Settings</Link> page.</Empty>
+        <Empty>{CLOUD ? "No data yet. Connect an account in the Social Analyst app on your computer."
+          : <>No data yet. Connect an account on the <Link className="underline" to="/settings">Settings</Link> page.</>}</Empty>
       ) : (
         <div className="space-y-5">
           {pending > 0 && (

@@ -29,6 +29,7 @@ NAMES = (
     "tiktok_client_secret",
     "tiktok_access_token",
     "tiktok_refresh_token",
+    "google_cloud_refresh_token",
     "cookie_secret",
 )
 

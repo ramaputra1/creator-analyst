@@ -1,6 +1,6 @@
 import { useState } from "react";
 import Markdown from "react-markdown";
-import { api, fmtDate, fmtUsd, type Report } from "../api";
+import { api, CLOUD, fmtDate, fmtUsd, type Report } from "../api";
 import { Button, Card, Empty, ErrorNote, Loading, PageHeader, useApi } from "../components/ui";
 
 export default function Reports() {
@@ -25,7 +25,7 @@ export default function Reports() {
   return (
     <>
       <PageHeader title="Weekly reports" subtitle="Written automatically by the AI analyst every Monday at 07:00 (scheduler time zone)."
-        actions={<Button onClick={generate}>Write report now</Button>} />
+        actions={CLOUD ? undefined : <Button onClick={generate}>Write report now</Button>} />
       {msg && <p className="mb-4 text-sm text-[var(--text-secondary)]">{msg}</p>}
       {!current ? <Empty>No reports yet.</Empty> : (
         <div className="grid gap-5 lg:grid-cols-[220px_1fr]">

@@ -2,12 +2,12 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api, saveSettings, type Connections, type SecretStatus, type Status } from "../api";
 import {
-  AiQuickSetup, FacebookConnect, InstagramConnect, StatusBadge, TelegramConnect, TikTokConnect, TikTokCsvImport,
+  AiQuickSetup, CloudConnect, FacebookConnect, InstagramConnect, StatusBadge, TelegramConnect, TikTokConnect, TikTokCsvImport,
   useConnections, YouTubeConnect,
 } from "../components/connect";
 import { Button, Card, ErrorNote, Loading, Note, useApi } from "../components/ui";
 
-const STEPS = ["AI", "Accounts", "Telegram", "First collection"];
+const STEPS = ["AI", "Accounts", "Telegram", "Cloud history", "First collection"];
 const PLATFORMS = ["youtube", "instagram", "facebook", "tiktok"] as const;
 type Platform = (typeof PLATFORMS)[number];
 
@@ -113,6 +113,7 @@ function AccountsStep({ c, secrets, onChange }: { c: Connections; secrets: Secre
 export default function Welcome({ onDone }: { onDone: () => void }) {
   const [step, setStep] = useState(0);
   const [collected, setCollected] = useState(false);
+  const [cloudOn, setCloudOn] = useState(false);
   const secrets = useApi<SecretStatus>("/secrets");
   const conns = useConnections();
   const [error, setError] = useState<string | null>(null);
@@ -134,7 +135,7 @@ export default function Welcome({ onDone }: { onDone: () => void }) {
   const c = conns.data;
   const anyAccount = !!c && PLATFORMS.some((p) => c[p].status !== "not_connected");
   // A step only gets a check mark when something was really set up; otherwise it says "skipped".
-  const done = c ? [c.ai.status === "connected", anyAccount, c.telegram.paired, collected] : [false, false, false, false];
+  const done = c ? [c.ai.status === "connected", anyAccount, c.telegram.paired, cloudOn, collected] : STEPS.map(() => false);
 
   return (
     <div className="mx-auto max-w-2xl p-4 md:p-10">
@@ -142,7 +143,7 @@ export default function Welcome({ onDone }: { onDone: () => void }) {
         <div>
           <h1 className="text-xl font-semibold tracking-tight">Welcome to Social Analyst</h1>
           <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            Four short steps. Each one can be skipped and done later in Settings. Keys stay in this computer's keychain.
+            Five short steps. Each one can be skipped and done later in Settings. Keys stay in this computer's keychain.
           </p>
         </div>
         <button className="text-sm text-[var(--text-secondary)] hover:underline" onClick={finish}>Skip setup</button>
@@ -183,7 +184,15 @@ export default function Welcome({ onDone }: { onDone: () => void }) {
             </Step>
           )}
           {step === 3 && (
-            <Step n={3} title="First data collection" intro={anyAccount
+            <Step n={3} title="Cloud history (optional)" intro={<>
+              <p>Keep a copy of your history in your own Google Drive, and see it or approve proposals from your phone.</p>
+              <p>Nothing is sent until you agree to the notice below. You can skip this and turn it on later in Settings &gt; Cloud history.</p>
+            </>}>
+              <CloudConnect onChange={(s) => setCloudOn(s.enabled)} />
+            </Step>
+          )}
+          {step === 4 && (
+            <Step n={4} title="First data collection" intro={anyAccount
               ? <p>Collect your numbers now. After this it runs every day on its own.</p>
               : <p>No account is connected yet, so there is nothing to collect. You can connect one later in Settings &gt; Accounts.</p>}>
               {anyAccount && <FirstCollect onDone={markCollected} />}

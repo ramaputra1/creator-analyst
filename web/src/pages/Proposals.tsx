@@ -1,6 +1,6 @@
 import { useState } from "react";
 import {
-  api, fmtDate, fmtDateTime, fmtInt, PLATFORM_LABEL,
+  api, CLOUD, fmtDate, fmtDateTime, fmtInt, PLATFORM_LABEL,
   type Comments, type Outcome, type OutcomeCheck, type Outcomes, type Proposal,
 } from "../api";
 import { Badge, Button, Card, Empty, ErrorNote, Loading, Note, PageHeader, useApi } from "../components/ui";
@@ -16,6 +16,7 @@ const KIND: Record<string, string> = {
 };
 const EDITABLE = new Set(["title", "description", "tags", "thumbnail", "comment_reply", "note"]);
 const RETRY = new Set(["failed", "reverted"]);
+const VIA: Record<string, string> = { telegram: "Telegram", web: "the app", cloud: "the web page" };
 
 type Tab = "pending" | "all" | "outcomes";
 
@@ -38,7 +39,9 @@ export default function Proposals({ onChange }: { onChange: (n: number) => void 
   return (
     <>
       <PageHeader title="Change proposals"
-        subtitle="The AI proposes, you decide. A change is only applied to the platform after you press Approve. The same buttons are in Telegram."
+        subtitle={CLOUD
+          ? "The AI proposes, you decide. After you approve here, the app on your computer applies the change the next time it syncs (every few minutes while it runs)."
+          : "The AI proposes, you decide. A change is only applied to the platform after you press Approve. The same buttons are in Telegram."}
         actions={
           <div className="flex rounded-lg border border-black/10 p-0.5 text-sm dark:border-white/15">
             {(["pending", "all", "outcomes"] as const).map((f) => (
@@ -51,7 +54,7 @@ export default function Proposals({ onChange }: { onChange: (n: number) => void 
         } />
       {tab === "outcomes" ? <OutcomesView /> : loading && !data ? <Loading /> : error ? <ErrorNote message={error} /> : (
         <>
-          {tab === "pending" && <CommentsBar onDrafted={reloadAll} />}
+          {tab === "pending" && !CLOUD && <CommentsBar onDrafted={reloadAll} />}
           {!list.length ? <Empty>{tab === "pending" ? "No proposals are waiting." : "No proposals yet."}</Empty> : (
             <div className="space-y-4">
               {list.map((p) => <ProposalCard key={p.id} p={p} onUpdate={update} />)}
@@ -114,6 +117,7 @@ function ProposalCard({ p, onUpdate }: { p: Proposal; onUpdate: (p: Proposal) =>
   const [err, setErr] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [confirmRevert, setConfirmRevert] = useState(false);
+  const [confirmCloud, setConfirmCloud] = useState<boolean | null>(null); // cloud page: approve (true) or reject (false), asked twice
   const [imageKey, setImageKey] = useState(0);
 
   async function run(fn: () => Promise<Proposal>) {
@@ -130,7 +134,8 @@ function ProposalCard({ p, onUpdate }: { p: Proposal; onUpdate: (p: Proposal) =>
     }
   }
 
-  const decide = (approve: boolean) => run(() => api<Proposal>(`/proposals/${p.id}`, { method: "POST", json: { approve } }));
+  const send = (approve: boolean) => run(() => api<Proposal>(`/proposals/${p.id}`, { method: "POST", json: { approve } }));
+  const decide = (approve: boolean) => (CLOUD ? Promise.resolve(setConfirmCloud(approve)) : send(approve));
   const revert = () => run(() => api<Proposal>(`/proposals/${p.id}/revert`, { method: "POST" })).then(() => setConfirmRevert(false));
   const save = async () => {
     if (await run(() => api<Proposal>(`/proposals/${p.id}`, { method: "PATCH", json: { proposed_value: editing } }))) setEditing(null);
@@ -153,7 +158,9 @@ function ProposalCard({ p, onUpdate }: { p: Proposal; onUpdate: (p: Proposal) =>
   }
 
   const isReply = p.kind === "comment_reply";
-  const needsImage = p.kind === "thumbnail" && !p.asset_path;
+  const hasImage = !!(p.asset_path || p.has_asset);
+  const needsImage = p.kind === "thumbnail" && !hasImage;
+  const waiting = CLOUD && !!p.cloud_sent;
   const approveLabel = !p.executable ? "Approve (do it manually)" : isReply ? "Approve and post reply" : "Approve and apply";
 
   return (
@@ -162,7 +169,7 @@ function ProposalCard({ p, onUpdate }: { p: Proposal; onUpdate: (p: Proposal) =>
         <div className="min-w-0">
           <p className="text-xs text-[var(--text-secondary)]">
             #{p.id} · {PLATFORM_LABEL[p.platform] ?? p.platform} · {fmtDateTime(p.created_at)}
-            {p.approved_via && p.status !== "pending" ? ` · decided in ${p.approved_via === "telegram" ? "Telegram" : "the app"}` : ""}
+            {p.approved_via && p.status !== "pending" ? ` · decided in ${VIA[p.approved_via] ?? p.approved_via}` : ""}
           </p>
           <h3 className="mt-1 font-semibold">{KIND[p.kind] ?? p.kind}</h3>
           {p.post_title && (
@@ -171,7 +178,7 @@ function ProposalCard({ p, onUpdate }: { p: Proposal; onUpdate: (p: Proposal) =>
             </p>
           )}
         </div>
-        <Badge tone={p.status}>{p.status}</Badge>
+        {waiting ? <Badge tone="pending">sent, waiting for the app</Badge> : <Badge tone={p.status}>{p.status}</Badge>}
       </div>
 
       <div className="mt-4 grid gap-3 md:grid-cols-2">
@@ -181,9 +188,11 @@ function ProposalCard({ p, onUpdate }: { p: Proposal; onUpdate: (p: Proposal) =>
               {p.post_thumbnail ? <img src={p.post_thumbnail} alt="" className="aspect-video w-full rounded object-cover" /> : "–"}
             </ValueBox>
             <ValueBox label="New thumbnail" accent>
-              {p.asset_path
+              {hasImage && CLOUD
+                ? <span className="text-[var(--text-secondary)]">Uploaded in the app.</span>
+                : hasImage
                 ? <img key={imageKey} src={`/api/proposals/${p.id}/asset?v=${imageKey}`} alt="" className="aspect-video w-full rounded object-cover" />
-                : <span className="text-[var(--text-secondary)]">Not uploaded yet.</span>}
+                : <span className="text-[var(--text-secondary)]">{CLOUD ? "Not uploaded yet. Upload it in the app on your computer." : "Not uploaded yet."}</span>}
             </ValueBox>
           </>
         ) : p.current_value ? (
@@ -205,17 +214,49 @@ function ProposalCard({ p, onUpdate }: { p: Proposal; onUpdate: (p: Proposal) =>
           For an A/B test, use Test &amp; compare in YouTube Studio instead.
         </p>
       )}
+      {p.cloud_note && !waiting && <div className="mt-3"><Note tone="error">{p.cloud_note}</Note></div>}
+      {waiting && (
+        <div className="mt-3">
+          <Note>
+            Sent: {p.cloud_sent === "approve" ? "approve" : "reject"}. The app on your computer does it the next time it syncs
+            (every few minutes while it runs). Press Reload in the sidebar later to see the result.
+          </Note>
+        </div>
+      )}
       {err && <div className="mt-3"><ErrorNote message={err} /></div>}
 
+      {CLOUD && confirmCloud !== null && (
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <span className="text-sm">
+            {confirmCloud
+              ? p.executable
+                ? `Apply this ${KIND[p.kind]?.toLowerCase() ?? p.kind} on ${PLATFORM_LABEL[p.platform] ?? p.platform}? The app on your computer applies it.`
+                : "Mark this suggestion as approved? You make the change yourself."
+              : "Reject this proposal?"}
+          </span>
+          <Button variant={confirmCloud ? "primary" : "danger"} disabled={busy}
+            onClick={() => void send(confirmCloud).then((ok) => ok && setConfirmCloud(null))}>
+            {busy ? "Sending…" : confirmCloud ? "Yes, approve" : "Yes, reject"}
+          </Button>
+          <Button variant="secondary" onClick={() => setConfirmCloud(null)} disabled={busy}>Cancel</Button>
+        </div>
+      )}
+
       <div className="mt-4 flex flex-wrap items-center gap-2">
-        {p.status === "pending" && editing === null && (
+        {CLOUD && p.status === "pending" && !waiting && confirmCloud === null && (
+          <>
+            <Button onClick={() => decide(true)} disabled={busy || needsImage}>{approveLabel}</Button>
+            <Button variant="secondary" onClick={() => decide(false)} disabled={busy}>Reject</Button>
+          </>
+        )}
+        {!CLOUD && p.status === "pending" && editing === null && (
           <>
             <Button onClick={() => decide(true)} disabled={busy || needsImage}>{busy ? "Processing…" : approveLabel}</Button>
             <Button variant="secondary" onClick={() => decide(false)} disabled={busy}>Reject</Button>
             {EDITABLE.has(p.kind) && <Button variant="secondary" onClick={() => setEditing(p.proposed_value)} disabled={busy}>Edit</Button>}
             {p.kind === "thumbnail" && (
               <label className="cursor-pointer rounded-lg border border-black/10 px-3.5 py-2 text-sm font-medium hover:bg-black/5 dark:border-white/15 dark:hover:bg-white/5">
-                {p.asset_path ? "Replace image" : "Upload image"}
+                {hasImage ? "Replace image" : "Upload image"}
                 <input type="file" accept="image/jpeg,image/png" onChange={upload} className="hidden" />
               </label>
             )}
@@ -227,7 +268,7 @@ function ProposalCard({ p, onUpdate }: { p: Proposal; onUpdate: (p: Proposal) =>
             <Button variant="secondary" onClick={() => setEditing(null)} disabled={busy}>Cancel</Button>
           </>
         )}
-        {p.revertible && !confirmRevert && (
+        {!CLOUD && p.revertible && !confirmRevert && (
           <Button variant="secondary" onClick={() => setConfirmRevert(true)} disabled={busy}>Revert</Button>
         )}
         {confirmRevert && (
@@ -237,7 +278,7 @@ function ProposalCard({ p, onUpdate }: { p: Proposal; onUpdate: (p: Proposal) =>
             <Button variant="secondary" onClick={() => setConfirmRevert(false)} disabled={busy}>Cancel</Button>
           </>
         )}
-        {RETRY.has(p.status) && p.executable && (
+        {!CLOUD && RETRY.has(p.status) && p.executable && (
           <Button variant="secondary" onClick={() => decide(true)} disabled={busy}>
             {busy ? "Processing…" : p.status === "failed" ? "Try again" : "Apply again"}
           </Button>

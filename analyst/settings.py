@@ -85,7 +85,14 @@ TYPES: dict[str, Any] = {
     "outcomes": OutcomeRules,
     "youtube.reporting_jobs": list[str],
     "youtube.playlists": list[dict[str, str]],
+    "cloud.consent_at": str | None,
+    "cloud.enabled": bool,
+    "cloud.account": str | None,
+    "cloud.state": dict[str, Any],
 }
+
+# Written only by the cloud code (consent, sign-in, sync), never through PUT /api/settings (BLUEPRINT 24.2).
+INTERNAL = frozenset({"cloud.consent_at", "cloud.enabled", "cloud.account", "cloud.state"})
 
 DEFAULTS: dict[str, Any] = {
     "general.timezone": "auto",
@@ -120,6 +127,10 @@ DEFAULTS: dict[str, Any] = {
     "outcomes": {"min_views": 200, "threshold_pct": 10},
     "youtube.reporting_jobs": [],
     "youtube.playlists": [],
+    "cloud.consent_at": None,
+    "cloud.enabled": False,
+    "cloud.account": None,
+    "cloud.state": {},
 }
 
 _ADAPTERS = {key: TypeAdapter(typ) for key, typ in TYPES.items()}

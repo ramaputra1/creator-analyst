@@ -1,4 +1,4 @@
-# Release test checklist (M7.2 and M7.4)
+# Release test checklist (M7.2, M7.4, and M9.6)
 
 Run this for the first release, and again when the shell, the sidecar, or packaging changes.
 Tick each box in the pull request or the release notes.
@@ -36,3 +36,21 @@ Windows 10 or 11, 64-bit, ideally a clean user account.
 4. [ ] Open it: Settings, connections, reports, proposals, and data are all still there.
 5. [ ] Settings > Social Analyst shows the new version.
 6. [ ] `logs/backend.log` shows no errors at start.
+
+## M9.6 Cloud history (after the setup in SETUP-API.md, "Cloud history")
+
+- [ ] Settings > Cloud history shows the notice before anything else; "Not now" changes nothing.
+- [ ] "Yes, use my Google Drive" opens Google; the consent screen asks only for Social Analyst's own
+      data in Google Drive. After sign-in the card shows "On" with your email.
+- [ ] Within 5 minutes "Last sync" is filled and "Size in your Drive" shows a few hundred KB.
+- [ ] Google Drive > Settings > Manage apps lists Social Analyst with hidden app data.
+- [ ] Open the web page on a phone, sign in with the same account: Overview, Content, Reports,
+      Proposals, and Ask history match the app. (This also confirms that the Desktop and Web clients
+      of one project share the app folder.)
+- [ ] Approve a pending proposal on the phone (it asks twice). Within 5 minutes the app applies it;
+      after Reload the page shows it as executed, "decided in the web page".
+- [ ] Edit a pending proposal in the app, then approve the old version on the page: it is not
+      applied, and the page shows "edited in the app".
+- [ ] Sign out on the page: the app's card still says "On".
+- [ ] Turn off: the page loses access after its token ends; the files stay. Turn on again works.
+- [ ] Delete cloud history: Manage apps in Google Drive shows no hidden data any more.

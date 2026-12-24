@@ -16,6 +16,7 @@ from analyst.api import ai as ai_api
 from analyst.api import (
     campaigns,
     chat,
+    cloud,
     connections,
     data,
     oauth,
@@ -100,7 +101,7 @@ def create_app(port: int | None = None, launch_token: str | None = None, dev: bo
     app.include_router(system.public)
     app.include_router(oauth.router)
     for module in (data, reports, proposals, chat, campaigns, system, settings_api, connections, ai_api,
-                   imports_api):
+                   imports_api, cloud):
         app.include_router(module.router)
     _mount_spa(app)
     return app

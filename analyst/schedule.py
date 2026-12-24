@@ -12,9 +12,11 @@ import threading
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.interval import IntervalTrigger
 
 from analyst import db, jobs, settings
 from analyst.ai import registry
+from analyst.cloud.sync import INTERVAL_MINUTES as CLOUD_MINUTES
 
 log = logging.getLogger(__name__)
 
@@ -104,6 +106,9 @@ class Schedule:
         self.tz = timezone_name(cfg)
         for job, trigger in triggers(cfg, self.tz).items():
             self.scheduler.add_job(jobs.FUNCTIONS[job], trigger, id=job, replace_existing=True)
+        # Cloud history (BLUEPRINT 24.5): returns at once while it is off.
+        self.scheduler.add_job(jobs.cloud_sync, IntervalTrigger(minutes=CLOUD_MINUTES), id="cloud",
+                               replace_existing=True)
 
     def start(self, catch_up: bool = True) -> None:
         cfg = self._config()

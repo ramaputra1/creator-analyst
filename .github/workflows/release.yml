@@ -52,6 +52,11 @@ jobs:
 
       - name: Build the engine sidecar (web UI + PyInstaller)
         run: python packaging/build_sidecar.py
+        env:
+          # Cloud history client (BLUEPRINT 24.1). Empty = the app is built without cloud history.
+          ANALYST_CLOUD_CLIENT_ID: ${{ secrets.CLOUD_DESKTOP_CLIENT_ID }}
+          ANALYST_CLOUD_CLIENT_SECRET: ${{ secrets.CLOUD_DESKTOP_CLIENT_SECRET }}
+          ANALYST_CLOUD_WEB_URL: ${{ vars.CLOUD_WEB_URL }}
 
       - name: Smoke test the sidecar
         run: python packaging/smoke_test.py

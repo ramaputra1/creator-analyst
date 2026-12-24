@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import stat
@@ -18,6 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 BINARIES = ROOT / "desktop" / "src-tauri" / "binaries"
 NAME = "analyst-backend"
+CLOUD_CLIENT = ROOT / "analyst" / "cloud_client.json"  # git-ignored; never committed (AGENTS.md rule 14)
 
 
 def run(cmd: list[str]) -> None:
@@ -43,6 +45,25 @@ def write_placeholder(dest: Path) -> None:
     dest.chmod(dest.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
 
+def write_cloud_client() -> bool:
+    """Put the cloud history OAuth client (BLUEPRINT 24.1) into the build from the environment.
+
+    release.yml fills ANALYST_CLOUD_CLIENT_ID / _SECRET / _WEB_URL from repository secrets and
+    variables. Without them the file is removed and the app is built without cloud history."""
+    client_id = os.environ.get("ANALYST_CLOUD_CLIENT_ID", "").strip()
+    if not client_id:
+        CLOUD_CLIENT.unlink(missing_ok=True)
+        print("No ANALYST_CLOUD_CLIENT_ID: this build has no cloud history.")
+        return False
+    CLOUD_CLIENT.write_text(json.dumps({
+        "client_id": client_id,
+        "client_secret": os.environ.get("ANALYST_CLOUD_CLIENT_SECRET", "").strip() or None,
+        "web_url": os.environ.get("ANALYST_CLOUD_WEB_URL", "").strip() or None,
+    }))
+    print("Cloud history client added to the build.")
+    return True
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--skip-web", action="store_true")
@@ -63,6 +84,7 @@ def main() -> None:
         run([npm, "--prefix", "web", "run", "build"])
     if not (ROOT / "web" / "dist" / "index.html").exists():
         sys.exit("web/dist is missing. Run without --skip-web.")
+    write_cloud_client()
     run([sys.executable, "-m", "PyInstaller", "packaging/analyst-backend.spec", "--noconfirm", "--clean"])
 
     built = ROOT / "dist" / (NAME + (".exe" if os.name == "nt" else ""))

@@ -2,9 +2,11 @@ __pycache__/
 *.pyc
 .venv/
 client_secret*.json
+analyst/cloud_client.json
 .env
 web/node_modules/
 web/dist/
+web/dist-cloud/
 data/*.db*
 data/.secret_key
 config.yaml

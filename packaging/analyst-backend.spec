@@ -11,6 +11,9 @@ datas = [
     *collect_data_files("googleapiclient"),  # discovery documents
     *copy_metadata("keyring"),  # keyring finds its backends through entry points
 ]
+# The cloud history OAuth client, when build_sidecar.py wrote one (BLUEPRINT 24.1).
+if (ROOT / "analyst" / "cloud_client.json").is_file():
+    datas.append((str(ROOT / "analyst" / "cloud_client.json"), "."))
 hiddenimports = [
     *collect_submodules("analyst"),
     *collect_submodules("uvicorn"),  # loops, protocols, lifespan are imported by name
