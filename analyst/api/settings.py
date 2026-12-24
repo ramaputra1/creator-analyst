@@ -22,6 +22,8 @@ def get_settings(c: Conn):
 @router.put("/settings")
 def put_settings(body: dict[str, Any], request: Request, c: Conn):
     """Save one or more settings. Everything is validated first; nothing is saved if one value is wrong."""
+    if refused := sorted(key for key in body if key in settings.INTERNAL):
+        raise HTTPException(400, f"{refused[0]} is changed in Settings > Cloud history, not here.")
     try:
         clean = {key: settings.validate(key, value) for key, value in body.items()}
     except (KeyError, ValueError) as e:

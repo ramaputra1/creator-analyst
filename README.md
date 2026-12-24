@@ -105,8 +105,9 @@ npm run tauri dev` runs the engine from source (see AGENTS.md).
 
 ## Keys and accounts
 
-On first start the app opens a Welcome wizard: the AI (Claude, OpenAI, Gemini, or local Ollama) and its key, YouTube, Telegram (optional), and a
-first data collection. Everything can be changed later in **Settings**; how to get each key is in
+On first start the app opens a Welcome wizard: the AI (Claude, OpenAI, Gemini, or local Ollama) and its key, your
+accounts (YouTube, Instagram, Facebook Page, TikTok), Telegram, cloud history, and a first data collection. Every step
+is optional. Everything can be changed later in **Settings**; how to get each key is in
 [docs/SETUP-API.md](docs/SETUP-API.md). Secrets live in the system keychain (macOS Keychain, Windows
 Credential Manager), never in files. Schedule, time zone, goals, and the channel profile are stored
 in the database.
@@ -121,6 +122,13 @@ python -m analyst secret-status                      # which secrets are set, ne
 
 For dev without the keychain, `ANALYST_SECRETS=env` reads `ANALYST_SECRET_<NAME>` variables instead
 (see `.env.example`). Settings from an old `config.yaml` are imported once into the database on first start.
+
+## Cloud history (optional)
+
+Settings > Cloud history keeps a copy of your history in your own Google Drive (a hidden app folder,
+about 1–10 MB per year) after you agree to a notice. A web page then shows your dashboard, reports, and
+proposals on any device, and lets you approve or reject proposals; the app on your computer makes the
+change. No server and no cost. Maintainer setup: [docs/SETUP-API.md](docs/SETUP-API.md#cloud-history-google-drive-free-optional).
 
 ## Whop campaigns
 

@@ -192,5 +192,19 @@ def check_outcomes(now: dt.datetime | None = None) -> str:
     return _run("outcomes", work)
 
 
+def cloud_sync() -> str:
+    """Cloud history, every few minutes (BLUEPRINT 24.5). Not recorded in job_runs: most runs change
+    nothing, and the result is kept in the cloud.state setting instead."""
+    from analyst.cloud import sync
+    conn = db.connect(DB_PATH)
+    try:
+        return sync.sync(conn)
+    except Exception as e:  # a scheduler job must never raise
+        log.exception("Cloud history sync failed")
+        return f"failed: {e}"
+    finally:
+        conn.close()
+
+
 FUNCTIONS = {"collect": collect, "alerts": check_alerts, "report": weekly, "backup": backup,
              "refresh_tokens": refresh_tokens, "outcomes": check_outcomes}

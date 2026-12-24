@@ -1,6 +1,6 @@
 # Social Analyst Roadmap
 
-Nine stages. Each stage ends with a usable app, and from M3 on the app reads real channel data. Work
+Ten stages. Each stage ends with a usable app, and from M3 on the app reads real channel data. Work
 through them in order. One stage = one branch = one pull request. The spec is in
 [BLUEPRINT.md](BLUEPRINT.md); ready-to-use prompts are in [PROMPTS.md](PROMPTS.md).
 
@@ -17,11 +17,13 @@ The day estimates below are rough estimates for part-time work with AI help.
 | M6 | Full proposals + outcome tracker | Proposals applied, reverted, and their results measured | 3–4 days |
 | M7 | Mac + Windows installers | Installers from a Release run on both OSes | 2 days |
 | M8 | Polish | Pick as needed | |
+| M9 | Cloud history + web page | A proposal approved on the web page is applied by the app | 4–6 days |
 
 ## How to work with the AI in your IDE
 
 Roles: the AI writes code, runs tests, manages branches, and opens pull requests. Rama reviews,
-commits, and pushes. The AI never commits or pushes.
+commits, pushes, and merges by default. At hand-over the AI asks whether it should commit, push, or
+merge this change, and only does it after Rama says yes for that change.
 
 1. The AI reads `AGENTS.md`, the relevant BLUEPRINT section, and this file, then picks the next
    unticked stage. The template is in PROMPTS.md.
@@ -169,3 +171,18 @@ Done when: installers from a GitHub Release install and run on Mac and Windows.
 - [ ] Whop submission status sync through the bounty API, if it matches Content Rewards.
 - [ ] TikTok API for Business if the app is approved.
 - [ ] Official Apple and Windows signing if the app is shared with other people.
+
+## M9. Cloud history + web page
+
+See history and approve proposals from any device, at $0 and without a server (BLUEPRINT section 24).
+Each user's history goes to their own Google Drive app folder, after they agree to the notice.
+
+- [x] M9.1 Docs: BLUEPRINT section 24, goals, non-goals and constraints, AGENTS.md hard rule 15, this stage.
+- [x] M9.2 Google sign-in for Drive in the engine (`analyst/oauth/google_cloud.py`): client put in at build time, PKCE, consent first.
+- [x] M9.3 Sync (`analyst/cloud/`): export with a fixed list and a secret check, gzip, upload only changed files, decisions from the web page through `proposals.decide()`, Drive full, Turn off, Delete cloud history. Settings card and Welcome step with the notice.
+- [x] M9.4 Web page: cloud mode of the same React UI (`web/src/cloud/`), `pages.yml` to GitHub Pages.
+- [x] M9.5 Tests with a fake Drive (no network); setup guide (SETUP-API.md, "Cloud history").
+- [ ] M9.6 Manual test: Rama's Cloud project, turn on in the app, open the page on a phone, approve a proposal, see it applied (`docs/RELEASE-TEST.md`).
+
+Done when: a proposal approved on the web page on a phone is applied by the app on the laptop, and the
+page shows the result.

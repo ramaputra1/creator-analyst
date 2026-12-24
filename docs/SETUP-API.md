@@ -103,3 +103,41 @@ for months or you removed its access in TikTok.
 
 No key. Record campaigns on the Whop page (rate per 1,000 views, payout cap, duration,
 platforms), then link clips to campaigns.
+
+## Cloud history (Google Drive, free, optional)
+
+Users only press **Turn on cloud history** in the app and agree to the notice. The steps below are a
+one-time setup for Rama as the maker of the app (BLUEPRINT section 24). Until they are done, the app
+says "Cloud history is not available in this build" and the web page is not published.
+
+1. Create a **new** project at console.cloud.google.com, for example "Social Analyst cloud". Do not
+   reuse the YouTube project: when a user turns cloud history off, Google revokes the grant for the
+   whole project.
+2. APIs & Services > Library: enable the **Google Drive API**.
+3. Google Auth Platform > Branding: app name "Social Analyst", your support email, and the GitHub
+   Pages address as the home page. Audience: **External**, then **Publish app** (In production).
+4. Google Auth Platform > Data Access: add only `https://www.googleapis.com/auth/drive.appdata`
+   ("See, create, and delete its own configuration data in your Google Drive"). It is a
+   non-sensitive scope, so Google does not need to review the app and there is no 100-user cap.
+5. Google Auth Platform > Clients > Create client:
+   - **Desktop app**, name "Social Analyst app". Copy the Client ID and the Client secret.
+   - **Web application**, name "Social Analyst web page". Authorized JavaScript origins:
+     `https://<your GitHub user>.github.io`. No redirect URI is needed.
+6. GitHub repo > Settings > Pages > Source: **GitHub Actions**.
+7. GitHub repo > Settings > Secrets and variables > Actions:
+   - Secrets: `CLOUD_DESKTOP_CLIENT_ID`, `CLOUD_DESKTOP_CLIENT_SECRET` (from the Desktop client).
+   - Variables: `CLOUD_WEB_CLIENT_ID` (from the Web client) and `CLOUD_WEB_URL`
+     (`https://<your GitHub user>.github.io/creator-analyst/`).
+8. Run the **Web page** workflow (Actions > Web page > Run workflow), or push a change under `web/`.
+   The next release (`v*` tag) builds the app with cloud history inside.
+
+Notes:
+
+- The Desktop client secret ends up inside the app. Google treats desktop apps as public clients
+  that cannot keep a secret; PKCE protects the sign-in. Never put these values in the repo.
+- To try it from source: set `ANALYST_CLOUD_CLIENT_ID`, `ANALYST_CLOUD_CLIENT_SECRET`, and
+  `ANALYST_CLOUD_WEB_URL` in the terminal before `python -m analyst serve`. For the web page:
+  `cd web && VITE_CLOUD_CLIENT_ID=... npm run build:cloud && npx vite preview --mode cloud`,
+  with `http://localhost:4173` added as an extra JavaScript origin of the Web client.
+- A user can remove everything in the app (Settings > Cloud history > Delete cloud history) or in
+  Google Drive (Settings > Manage apps > Social Analyst > Delete hidden app data).

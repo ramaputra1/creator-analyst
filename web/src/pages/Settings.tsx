@@ -6,7 +6,7 @@ import {
   type SettingsValues, type Status,
 } from "../api";
 import {
-  FacebookConnect, InstagramConnect, SecretField, TelegramConnect, TikTokConnect, TikTokCsvImport, useConnections,
+  CloudConnect, FacebookConnect, InstagramConnect, SecretField, TelegramConnect, TikTokConnect, TikTokCsvImport, useConnections,
   YouTubeConnect,
 } from "../components/connect";
 import { Button, Card, ErrorNote, Field, Loading, Note, PageHeader, Select, TextInput, Toggle, useApi } from "../components/ui";
@@ -18,6 +18,7 @@ const SECTIONS = [
   { id: "schedule", label: "Schedule" },
   { id: "goals", label: "Goals" },
   { id: "profile", label: "Profile" },
+  { id: "cloud", label: "Cloud history" },
   { id: "app", label: "App" },
 ] as const;
 type SectionId = (typeof SECTIONS)[number]["id"];
@@ -519,6 +520,7 @@ export default function Settings() {
     schedule: <ScheduleSection settings={s} status={st} onSaved={onSaved} />,
     goals: <GoalsSection settings={s} onSaved={onSaved} />,
     profile: <ProfileSection settings={s} onSaved={onSaved} />,
+    cloud: <div className="max-w-2xl"><Card title="Cloud history (Google Drive)"><CloudConnect /></Card></div>,
     app: <AppSection status={st} reload={() => void status.reload()} />,
   };
 

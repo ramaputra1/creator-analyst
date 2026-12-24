@@ -65,6 +65,38 @@ def test_release_workflow_steps():
         assert needed in wf, needed
 
 
+def test_cloud_client_comes_from_secrets_and_is_never_committed():
+    wf = (ROOT / ".github/workflows/release.yml").read_text()
+    for needed in ("ANALYST_CLOUD_CLIENT_ID: ${{ secrets.CLOUD_DESKTOP_CLIENT_ID }}",
+                   "ANALYST_CLOUD_CLIENT_SECRET: ${{ secrets.CLOUD_DESKTOP_CLIENT_SECRET }}"):
+        assert needed in wf, needed
+    assert "analyst/cloud_client.json" in (ROOT / ".gitignore").read_text().splitlines()
+    assert "cloud_client.json" in (ROOT / "packaging/analyst-backend.spec").read_text()
+
+
+def test_pages_workflow_builds_the_cloud_page():
+    wf = (ROOT / ".github/workflows/pages.yml").read_text()
+    for needed in ("branches: [main]", "pages: write", "id-token: write", "vars.CLOUD_WEB_CLIENT_ID",
+                   "npm run build:cloud", "VITE_CLOUD_CLIENT_ID", "actions/upload-pages-artifact@v4",
+                   "path: web/dist-cloud", "actions/deploy-pages@v4", "name: github-pages"):
+        assert needed in wf, needed
+
+
+def test_build_writes_the_cloud_client_only_from_the_environment(tmp_path, monkeypatch):
+    spec = importlib.util.spec_from_file_location("build_sidecar", ROOT / "packaging" / "build_sidecar.py")
+    build = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(build)
+    target = tmp_path / "cloud_client.json"
+    monkeypatch.setattr(build, "CLOUD_CLIENT", target)
+    target.write_text("{}")
+    assert build.write_cloud_client() is False and not target.exists()
+    monkeypatch.setenv("ANALYST_CLOUD_CLIENT_ID", "abc.apps.googleusercontent.com")
+    assert build.write_cloud_client() is True
+    import json
+    assert json.loads(target.read_text()) == {"client_id": "abc.apps.googleusercontent.com", "client_secret": None,
+                                              "web_url": None}
+
+
 def test_mac_bundle_has_no_hardened_runtime():
     """Hardened runtime + ad-hoc signing makes macOS refuse the sidecar's bundled Python library
     ("different Team IDs"), so the engine dies inside the installed app. Turn it back on only together

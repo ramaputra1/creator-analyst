@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api, fmtCost, fmtDateTime, type ChatMessage } from "../api";
-import { Button, ErrorNote, Loading, PageHeader, useApi } from "../components/ui";
+import { api, CLOUD, fmtCost, fmtDateTime, type ChatMessage } from "../api";
+import { Button, ErrorNote, Loading, Note, PageHeader, useApi } from "../components/ui";
 
 const SUGGESTIONS = [
   "Which video most needs fixing this week?",
@@ -49,7 +49,7 @@ export default function Ask() {
     <div className="flex h-[calc(100vh-9rem)] flex-col md:h-[calc(100vh-4rem)]">
       <PageHeader title="Ask the AI analyst" subtitle="Answers are based on your account data. Conversations from Telegram show up here too." />
       <div className="flex-1 space-y-3 overflow-y-auto rounded-xl border border-black/5 bg-[var(--surface)] p-4 dark:border-white/5">
-        {!msgs.length && (
+        {!msgs.length && !CLOUD && (
           <div className="flex flex-wrap gap-2">
             {SUGGESTIONS.map((s) => (
               <button key={s} onClick={() => send(s)} className="rounded-full border border-black/10 px-3 py-1.5 text-sm hover:bg-black/5 dark:border-white/15 dark:hover:bg-white/5">{s}</button>
@@ -71,11 +71,15 @@ export default function Ask() {
         <div ref={end} />
       </div>
       {err && <div className="mt-2"><ErrorNote message={err} /></div>}
+      {CLOUD ? (
+        <div className="mt-3"><Note>This page shows the conversation history. Ask new questions in the app or in Telegram.</Note></div>
+      ) : (
       <form onSubmit={submit} className="mt-3 flex gap-2">
         <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Type a question…" maxLength={4000}
           className="flex-1 rounded-lg border border-black/10 bg-[var(--surface)] px-3 py-2 text-sm outline-none focus:border-[var(--series-1)] dark:border-white/15" />
         <Button type="submit" disabled={busy || !text.trim()}>Send</Button>
       </form>
+      )}
     </div>
   );
 }

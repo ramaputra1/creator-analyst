@@ -1,0 +1,51 @@
+# The cloud history web page (BLUEPRINT section 24.7) on GitHub Pages.
+# Runs only when the repository variable CLOUD_WEB_CLIENT_ID is set (the "Web application" OAuth
+# client of the cloud history Cloud project; see docs/SETUP-API.md, "Cloud history").
+name: Web page
+
+on:
+  push:
+    branches: [main]
+    paths: ["web/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: vars.CLOUD_WEB_CLIENT_ID != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - run: npm run build:cloud
+        working-directory: web
+        env:
+          VITE_CLOUD_CLIENT_ID: ${{ vars.CLOUD_WEB_CLIENT_ID }}
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: web/dist-cloud
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

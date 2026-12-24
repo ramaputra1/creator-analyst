@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import {
   api, deleteSecret, fmtDateTime, putSecret, saveSettings,
-  fmtDate, fmtInt, type AiProviderName, type AiProviders, type Connection, type Connections, type CsvPreview,
+  fmtDate, fmtInt, type AiProviderName, type AiProviders, type CloudStatus, type Connection, type Connections, type CsvPreview,
   type SecretStatus,
 } from "../api";
 import { Badge, Button, Field, Guide, Note, Select, TextInput, useApi } from "./ui";
@@ -581,6 +581,168 @@ export function TikTokCsvImport() {
             <Button variant="secondary" onClick={cancel}>Cancel</Button>
           </div>
         </>
+      )}
+      {msg && <Note tone={msg.tone}>{msg.text}</Note>}
+    </div>
+  );
+}
+
+// ---- cloud history in the user's own Google Drive (BLUEPRINT section 24) ----
+const CLOUD_STATUS: Record<CloudStatus["status"], { icon: string; text: string; tone: string }> = {
+  on: { icon: "✓", text: "On", tone: "executed" },
+  off: { icon: "–", text: "Off", tone: "rejected" },
+  needs_login: { icon: "!", text: "Sign-in needed", tone: "failed" },
+  full: { icon: "!", text: "Paused: Drive full", tone: "failed" },
+  error: { icon: "!", text: "Problem", tone: "failed" },
+};
+
+function fmtBytes(n: number | null) {
+  if (n === null) return "–";
+  if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/** The notice shown before anything goes to Google Drive (BLUEPRINT 24.2). Keep it in step with the BLUEPRINT. */
+export function CloudNotice({ onYes, onNo, busy }: { onYes: () => void; onNo: () => void; busy: boolean }) {
+  return (
+    <div className="space-y-3 rounded-lg border border-[var(--series-1)]/30 bg-[var(--series-1)]/5 p-4 text-sm">
+      <p className="font-semibold">Save your history to your Google Drive?</p>
+      <ul className="list-disc space-y-1 pl-5">
+        <li><span className="font-medium">What:</span> weekly reports, proposals and your decisions, the log of changes, outcomes,
+          Ask conversations, and your numbers for the dashboard (account totals, daily numbers, posts).</li>
+        <li><span className="font-medium">Where:</span> a hidden folder in your own Google Drive that only Social Analyst can open.
+          It counts toward your Drive storage.</li>
+        <li><span className="font-medium">Size:</span> about 1–10 MB per year (free Drive storage is 15 GB).</li>
+        <li><span className="font-medium">Never stored there:</span> passwords, API keys, account logins.</li>
+        <li><span className="font-medium">Why:</span> see your history and approve proposals from any device on the Social Analyst web page.</li>
+        <li>If your Drive is full, syncing pauses and everything stays safe on this computer.</li>
+        <li>Turn it off or delete everything there any time in Settings.</li>
+      </ul>
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={onYes} disabled={busy}>{busy ? "Opening Google…" : "Yes, use my Google Drive"}</Button>
+        <Button variant="secondary" onClick={onNo} disabled={busy}>Not now</Button>
+      </div>
+    </div>
+  );
+}
+
+export function CloudConnect({ onChange }: { onChange?: (s: CloudStatus) => void }) {
+  const { data, error, setData } = useApi<CloudStatus>("/cloud");
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [msg, setMsg] = useState<{ tone: "good" | "error" | "info"; text: string } | null>(null);
+  const poll = usePoll();
+  useEffect(() => {
+    if (data) onChange?.(data);
+  }, [data]); // eslint-disable-line react-hooks/exhaustive-deps -- onChange is a new function each render
+
+  if (error) return <Note tone="error">{error}</Note>;
+  if (!data) return <p className="text-sm text-[var(--text-secondary)]">Loading…</p>;
+  if (!data.available) {
+    return <Note>Cloud history is not available in this build of Social Analyst. Builds from the official releases include it.</Note>;
+  }
+  const show = (s: CloudStatus) => setData(s);
+
+  async function start() {
+    setBusy(true);
+    setMsg(null);
+    const before = data!.account;
+    try {
+      const r = await api<{ auth_url: string; opened: boolean }>("/cloud/start", { method: "POST", json: { consent: true } });
+      setAsking(false);
+      setMsg({ tone: "info", text: r.opened
+        ? "Your browser opened Google's sign-in page. Finish there, then come back here."
+        : `Open this link in your browser to sign in: ${r.auth_url}` });
+      poll(async () => {
+        const s = await api<CloudStatus>("/cloud");
+        const done = s.enabled && s.status !== "needs_login" && (s.account !== before || data!.status !== "on");
+        if (done) {
+          show(s);
+          setMsg({ tone: "good", text: `Cloud history is on${s.account ? ` for ${s.account}` : ""}. The first upload starts now.` });
+          setBusy(false);
+        }
+        return done;
+      });
+    } catch (e) {
+      setMsg({ tone: "error", text: (e as Error).message });
+      setBusy(false);
+    }
+  }
+
+  async function act(path: string, json?: unknown, done?: (s: CloudStatus & { detail?: string; deleted?: number }) => string) {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const s = await api<CloudStatus & { detail?: string; deleted?: number }>(path, { method: "POST", json });
+      show(s);
+      if (done) setMsg({ tone: s.status === "on" || s.status === "off" ? "good" : "error", text: done(s) });
+    } catch (e) {
+      setMsg({ tone: "error", text: (e as Error).message });
+    } finally {
+      setBusy(false);
+      setConfirmDelete(false);
+    }
+  }
+
+  const st = CLOUD_STATUS[data.status];
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge tone={st.tone}><span aria-hidden="true" className="mr-1">{st.icon}</span>{st.text}</Badge>
+        {data.enabled && data.account && <span className="text-sm text-[var(--text-secondary)]">{data.account}</span>}
+      </div>
+      <p className="text-sm text-[var(--text-secondary)]">
+        Keep a copy of your history in your own Google Drive, and see it or approve proposals from your phone on the Social
+        Analyst web page. Changes to your accounts are still made only by this app, on this computer.
+      </p>
+
+      {data.enabled ? (
+        <>
+          <ul className="space-y-1 text-sm">
+            <li>Last sync: {data.last_sync_at ? fmtDateTime(data.last_sync_at) : "not yet"} (every {data.interval_minutes} minutes while the app runs)</li>
+            <li>Size in your Drive: {fmtBytes(data.used_bytes)}</li>
+          </ul>
+          {data.last_error && data.status !== "on" && <Note tone="error">{data.last_error}</Note>}
+          <div className="flex flex-wrap gap-2">
+            {data.status === "needs_login"
+              ? <Button onClick={start} disabled={busy}>Sign in again</Button>
+              : <Button variant="secondary" disabled={busy}
+                  onClick={() => void act("/cloud/sync", undefined, (s) => s.status === "on" ? "Synced." : s.last_error ?? "Sync failed.")}>
+                  {busy ? "Working…" : "Sync now"}
+                </Button>}
+            {data.web_url && (
+              <a href={data.web_url} target="_blank" rel="noreferrer"
+                className="rounded-lg border border-black/10 px-3.5 py-2 text-sm font-medium hover:bg-black/5 dark:border-white/15 dark:hover:bg-white/5">
+                Open the web page
+              </a>
+            )}
+            <Button variant="secondary" disabled={busy}
+              onClick={() => void act("/cloud/off", undefined, () => "Cloud history is off. Your files stay in Google Drive until you delete them.")}>
+              Turn off
+            </Button>
+            {!confirmDelete && <Button variant="danger" disabled={busy} onClick={() => setConfirmDelete(true)}>Delete cloud history</Button>}
+          </div>
+          {confirmDelete && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm">Delete every Social Analyst file in your Google Drive and turn cloud history off? Your data on this computer stays.</span>
+              <Button variant="danger" disabled={busy}
+                onClick={() => void act("/cloud/delete", { confirm: true }, (s) => `Deleted ${s.deleted ?? 0} file(s) from your Google Drive. Cloud history is off.`)}>
+                {busy ? "Deleting…" : "Yes, delete"}
+              </Button>
+              <Button variant="secondary" onClick={() => setConfirmDelete(false)} disabled={busy}>Cancel</Button>
+            </div>
+          )}
+          {data.web_url && (
+            <p className="text-xs text-[var(--text-secondary)]">
+              On the web page, sign in with the same Google account. Approvals made there are applied here at the next sync.
+            </p>
+          )}
+        </>
+      ) : asking ? (
+        <CloudNotice busy={busy} onYes={start} onNo={() => setAsking(false)} />
+      ) : (
+        <Button onClick={() => setAsking(true)} disabled={busy}>Turn on cloud history…</Button>
       )}
       {msg && <Note tone={msg.tone}>{msg.text}</Note>}
     </div>

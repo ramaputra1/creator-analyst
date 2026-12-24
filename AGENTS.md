@@ -27,8 +27,9 @@ Everything in this repo is in English: code, comments, UI text, reports, errors,
 
 - One ROADMAP stage = one branch (for example `m1-engine`) = one pull request. The agent creates the
   branch from an up-to-date `main` and opens the PR with `gh pr create`.
-- The agent never runs `git commit` or `git push`. Rama reviews, commits, and pushes.
-- The agent never merges a PR.
+- By default Rama reviews, commits, pushes, merges, and pushes release tags. At hand-over the agent
+  asks whether it should do these for this change; it does them only after Rama says yes, and only
+  for that change. One yes is not permission for the next one.
 - Work through the stage's tasks in order. Run tests and `ruff check .` after each task.
 - Stop and ask only for: a new dependency, a change to a hard rule, or a choice the BLUEPRINT does
   not settle.
@@ -60,6 +61,7 @@ cd desktop && ANALYST_BACKEND_CMD="python -m analyst" npm run tauri dev       # 
 #   ANALYST_DATA_DIR=... picks the data folder in dev builds (default: the app data folder)
 python packaging/build_sidecar.py && python packaging/smoke_test.py && cd desktop && npm run tauri build
 python packaging/version.py --bump 0.4.0                 # release: bump, merge, then tag v0.4.0 and push the tag
+cd web && npm run build:cloud                            # the cloud web page (BLUEPRINT 24.7) into web/dist-cloud
 cd desktop/src-tauri && cargo clippy --all-targets -- -D warnings && cargo test
 ```
 
@@ -83,6 +85,10 @@ cd desktop/src-tauri && cargo clippy --all-targets -- -D warnings && cargo test
 13. Open source repos in BLUEPRINT section 23 are references only. Never copy AGPL or unlicensed
     code; MIT code may be adapted with its source credited in a comment.
 14. This repo is public. Never commit personal data, real account IDs, tokens, or OAuth client files.
+15. Cloud history (BLUEPRINT section 24): nothing goes to Google Drive before the user agreed to the
+    notice (`cloud.consent_at`). Only `analyst/cloud/export.py` decides what is uploaded, from a fixed
+    list; never secrets, settings, or local paths. Decisions from the web page are applied only through
+    `proposals.decide()`. The web page keeps its Google token in memory only.
 
 ## Code style
 
@@ -110,7 +116,7 @@ cd desktop/src-tauri && cargo clippy --all-targets -- -D warnings && cargo test
 | `analyst/settings.py` | Non-secret settings in the `settings` table, one-time `config.yaml` import |
 | `analyst/accounts.py` | Connection status per platform (`accounts` table) |
 | `analyst/schedule.py` | APScheduler from settings, catch-up after sleep, pause; `schedule.ACTIVE` |
-| `analyst/oauth/` | `google.py` (YouTube) and `tiktok.py` (TikTok, hex PKCE): loopback redirect logins |
+| `analyst/oauth/` | `google.py` (YouTube), `tiktok.py` (TikTok, hex PKCE), `google_cloud.py` (Drive app folder, PKCE S256): loopback redirect logins |
 | `analyst/secrets.py` | Keychain access: `keyring`, `memory`, `env` backends |
 | `analyst/logs.py` | Logging to stderr + `logs/backend.log`, token masking |
 | `analyst/control.py` | `ANALYST_READY`/`ANALYST_CMD` lines, stdin commands, parent watchdog |
@@ -121,6 +127,7 @@ cd desktop/src-tauri && cargo clippy --all-targets -- -D warnings && cargo test
 | `analyst/metrics.py` | Every number for reports and the UI |
 | `analyst/ai/` | `registry.py` (the only way to call an AI: budget, JSON check, `ai_usage`), `pricing.py`, `base.py`, one `*_provider.py` per provider |
 | `analyst/report.py`, `chat.py` | Report and Q&A prompts |
+| `analyst/cloud/` | Cloud history (BLUEPRINT 24): `drive.py` (Drive REST in the app folder), `export.py` (snapshot and history files, fixed list, secret check), `sync.py` (sync, decisions from the web, Drive full, turn off, delete) |
 | `analyst/proposals.py` | Proposal prompt, `decide()`, `revert()`, `edit()`, `expire()`, thumbnail upload, safeguards, `action_log` |
 | `analyst/comments.py`, `outcomes.py` | Comment reply drafts; outcome tracker (baseline, day-7 and day-14 checks) |
 | `analyst/alerts.py` | Alert rules without AI |
@@ -128,9 +135,9 @@ cd desktop/src-tauri && cargo clippy --all-targets -- -D warnings && cargo test
 | `analyst/notify.py`, `telegram_bot.py` | Telegram |
 | `analyst/api/` | `create_app()` + lifespan + SPA (`app.py`), `deps.py`, one router per area (`settings.py`, `connections.py`, `oauth.py`, ...) |
 | `analyst/cli.py`, `__main__.py` | `python -m analyst serve`, `collect`, `report`, `sample`, `secret-set`, and more |
-| `web/src/` | React UI: `App.tsx` (Welcome on first run), `api.ts`, `pages/*`, `components/*` (`connect.tsx`: YouTube and Telegram widgets) |
+| `web/src/` | React UI: `App.tsx` (Welcome on first run), `api.ts`, `pages/*`, `components/*` (`connect.tsx`: account, Telegram, and cloud history widgets), `cloud/` (web page mode: Google sign-in, Drive reads, decisions) |
 | `desktop/src-tauri/src/` | Tauri shell: `lib.rs` (window, close-to-tray, autostart), `sidecar.rs` (engine process, READY, stop), `tray.rs`, `shell_state.rs` |
 | `desktop/splash/` | Local "Starting…" page; shows engine errors with Restart and Open log folder |
 | `packaging/` | PyInstaller spec, `build_sidecar.py`, `smoke_test.py`, `version.py` (one version in every file) |
-| `.github/workflows/` | `tests.yml` (every push), `release.yml` (`v*` tag: Mac + Windows installers, draft release) |
+| `.github/workflows/` | `tests.yml` (every push), `release.yml` (`v*` tag: Mac + Windows installers, draft release), `pages.yml` (cloud web page to GitHub Pages) |
 | `tests/` | pytest; `conftest.py` forces the `memory` secrets backend and a temp data folder |

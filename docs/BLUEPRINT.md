@@ -1,6 +1,6 @@
 # Social Analyst Blueprint (desktop app)
 
-Design version 1.0, December 15, 2026. Owner: Rama.
+Design version 1.1, December 23, 2026 (1.0: December 15; 1.1 adds cloud history, section 24). Owner: Rama.
 
 This document is the source of truth for AI coding agents and for Rama. The work order is in
 [ROADMAP.md](ROADMAP.md), the agent's working rules in [../AGENTS.md](../AGENTS.md), how to get
@@ -15,7 +15,8 @@ computes metrics with code. The AI of Rama's choice (Claude, OpenAI, Gemini, or 
 as a social media manager: weekly reports, Q&A, alerts, and change proposals. Proposals are applied
 through official APIs only after Rama presses Approve, can be reverted, and have their impact measured.
 Every feature also works through a Telegram bot. There is no server: data and API keys stay on Rama's
-laptop.
+laptop. Optionally, after Rama agrees to a notice, a copy of the history goes to Rama's own Google Drive,
+so a web page can show it and approve proposals from any device (section 24).
 
 A tested code starting point already exists (19 tests passing): a Python FastAPI engine, a YouTube
 collector, a metrics engine, Claude reports and proposals, a Telegram bot, and a 7-page React UI. The
@@ -36,11 +37,14 @@ AI providers, and the outcome tracker.
 | G6 | Two-way Telegram bot: summary, report, approve or reject proposals, ask questions. |
 | G7 | Every setting lives inside the app: API keys, account connections, AI choice, schedule. No `.env` file. |
 | G8 | Mac (`.dmg`) and Windows (`.exe`) installers, runs in the tray, starts automatically at login. |
+| G9 | Optional cloud history in the user's own Google Drive, and a web page to see it and approve proposals from any device (section 24). |
 
 ### Non-goals (do not build)
 
 - Video upload, post scheduling, or video editing.
-- Multiple users, cloud accounts, or sync between devices.
+- A server, or accounts and data held by Rama. Each person runs their own app; cloud history only goes
+  to that person's own Google Drive (section 24).
+- Several people sharing one app install.
 - Scraping or unofficial APIs. They break platform terms and risk getting accounts banned.
 - Changing Whop campaign clips in any way.
 - Autopilot mode. No change reaches an account without per-item approval.
@@ -49,7 +53,8 @@ AI providers, and the outcome tracker.
 
 - Infrastructure cost is $0. AI cost target is under US$5 per month, with a hard budget cap.
 - The app is not officially signed yet (no Apple Developer ID or Windows certificate). It must still be installable.
-- Personal data only leaves the laptop for the platform APIs and the AI provider Rama chose.
+- Personal data only leaves the laptop for the platform APIs, the AI provider Rama chose, and, after
+  Rama agrees to the notice in section 24.2, the app folder in Rama's own Google Drive.
 - Schedules only run while the laptop is on. Missed jobs catch up when the app opens.
 
 ## 2. Architecture decisions
@@ -67,6 +72,7 @@ AI providers, and the outcome tracker.
 | AI | Provider interface: Claude (default), OpenAI, Gemini, Ollama | Swap the brain without changing code | Locked to one provider |
 | Telegram | Long polling | Works behind NAT, no domain | Webhook |
 | Release | GitHub Actions (macOS arm64, Windows x64) with `tauri-action` to GitHub Releases | $0 | Manual builds on two machines |
+| Cloud history | The user's own Google Drive app folder + a static page on GitHub Pages (section 24) | $0, no server, each user owns their data | Cloudflare Worker + D1, browser-only app |
 
 ## 3. Architecture
 
@@ -364,6 +370,12 @@ Non-secret settings are stored as JSON per key. `settings.py` holds `DEFAULTS` a
 | `facebook.page_id` | `null` | The Page chosen after the exchange |
 | `tiktok.client_key` | `null` | TikTok developer app client key (the secret is in the keychain) |
 | `cache.meta_metrics` | `{}` | Metric probing: the metrics that worked per kind (`ig_reel`, `ig_post`, `fb_reel`, `fb_video`, `fb_page`) |
+| `cloud.consent_at` | `null` | When the user agreed to the cloud history notice (24.2) |
+| `cloud.enabled` | `false` | Cloud history on |
+| `cloud.account` | `null` | The Google account email, shown in Settings |
+| `cloud.state` | `{}` | Sync state: `last_sync_at`, `last_error`, `full_since`, `needs_login`, `used_bytes`, `hashes`, `decision_notes` |
+
+The `cloud.*` keys are only written by the cloud code; `PUT /api/settings` refuses them.
 
 ### 5.5 Secrets (keychain)
 
@@ -381,6 +393,7 @@ Stored with `keyring`, service `social-analyst`. The API never returns the value
 | `meta_app_secret` | For exchanging the Facebook token |
 | `facebook_page_token` | |
 | `tiktok_client_secret`, `tiktok_access_token`, `tiktok_refresh_token` | |
+| `google_cloud_refresh_token` | Cloud history sign-in (section 24) |
 | `cookie_secret` | Signing key for the session cookie, created automatically |
 
 Notes:
@@ -522,6 +535,10 @@ Every endpoint under `/api` uses JSON and needs the session cookie, except those
 | `GET /api/ai/models?provider=` | Model list with prices (Ollama from `/api/tags`) | M4 |
 | `POST /api/system/open-folder` `{which: data, logs}` | Open a folder in Finder/Explorer | M3 |
 | `POST /api/system/backup`, `GET /api/system/export` | Backup (M3) and CSV zip export | Backup M3 |
+| `GET /api/cloud` | Cloud history status: `available`, `consent_at`, `enabled`, `account`, `status` (`off`, `on`, `needs_login`, `full`, `error`), `last_sync_at`, `last_error`, `used_bytes`, `web_url` | M9 |
+| `POST /api/cloud/start` `{consent: true}` | Record consent, open Google sign-in | M9 |
+| `GET /oauth/google-cloud/callback` | Cloud sign-in callback, validated with `state` | M9, no cookie |
+| `POST /api/cloud/sync`, `POST /api/cloud/off`, `POST /api/cloud/delete` `{confirm: true}` | Sync now, Turn off, Delete cloud history | M9 |
 
 The old password login (`APP_PASSWORD`, `/api/login`) was removed in M1. The only way to get the session
 cookie is `/auth/launch`. When `serve` is started by hand (no `ANALYST_LAUNCH_TOKEN`), it creates a
@@ -654,6 +671,8 @@ note: pending ── Approve ──▶ approved (no execution, Rama does it manu
   again (the "already changed" check still runs). A reverted change no longer counts as active.
 - The web UI applies on one press of Approve; Telegram asks a second time for write kinds
   (section 11). Revert in the web UI asks a second time.
+- `approved_via` is `web` (the app), `telegram`, or `cloud` (the web page, through a decision file
+  in Drive, section 24.5). The cloud page asks a second time for Approve and Reject.
 
 ### 9.3 YouTube action kinds
 
@@ -770,7 +789,7 @@ one axis per chart. Status always uses an icon + text, never color alone.
 
 | Page | Contents | Changes |
 | --- | --- | --- |
-| Welcome | First-run wizard, every step optional: 1) choose the AI and enter its key (says what works without it), 2) connect your accounts (YouTube, Instagram, Facebook Page, TikTok; open the ones you use), 3) Telegram, 4) first data collection (only when an account is connected). A step shows a check mark only when something was set up, otherwise "skipped". Each form explains in plain words why it is needed, with a "How do I get this?" guide. | |
+| Welcome | First-run wizard, every step optional: 1) choose the AI and enter its key (says what works without it), 2) connect your accounts (YouTube, Instagram, Facebook Page, TikTok; open the ones you use), 3) Telegram, 4) cloud history (the notice in 24.2), 5) first data collection (only when an account is connected). A step shows a check mark only when something was set up, otherwise "skipped". Each form explains in plain words why it is needed, with a "How do I get this?" guide. | |
 | Overview | KPIs, trends, YPP progress | Add a connection status card, AI cost this month, a warning when data is older than 24 hours |
 | Content | Post table vs median | Platform and format filters; post detail panel: snapshot chart, retention, proposal history |
 | Reports | Report list | Write report now button with a cost estimate |
@@ -795,6 +814,8 @@ one axis per chart. Status always uses an icon + text, never color alone.
 6. Channel profile: niche, goal, target country per account (fed into the AI prompt).
 7. App: version, Open data folder, Open log folder, Back up now, Export data, job history.
    "Start at login" is set from the tray menu.
+8. Cloud history (section 24): the notice, Turn on, signed-in account, last sync, size in Drive,
+   Sync now, Open the web page, Turn off, Delete cloud history.
 
 ## 13. Desktop shell (Tauri 2)
 
@@ -951,6 +972,17 @@ Trigger: pushing a `v*` tag. Matrix: `macos-latest` (Apple Silicon) and `windows
 `desktop`, then `tauri-apps/tauri-action@v1` with `projectPath: desktop`, `releaseDraft: true`, and a
 release body with the short install steps. Rama checks the draft and publishes it.
 
+The sidecar build step gets `ANALYST_CLOUD_CLIENT_ID` and `ANALYST_CLOUD_CLIENT_SECRET` from the
+repository secrets `CLOUD_DESKTOP_CLIENT_ID` and `CLOUD_DESKTOP_CLIENT_SECRET`, and
+`ANALYST_CLOUD_WEB_URL` from the variable `CLOUD_WEB_URL` (section 24.1). Without them the app is built
+without cloud history.
+
+`pages.yml` (section 24.7): on a push to `main` that touches `web/`, or by hand. It only runs when the
+repository variable `CLOUD_WEB_CLIENT_ID` is set. Steps: `npm ci`, `npm run build:cloud` with
+`VITE_CLOUD_CLIENT_ID`, `actions/configure-pages@v5`, `actions/upload-pages-artifact@v4`
+(`web/dist-cloud`), then `actions/deploy-pages@v4` in the `github-pages` environment, with
+`pages: write` and `id-token: write`.
+
 Intel Macs get no installer from Actions (the PyInstaller sidecar is built for the runner's own
 architecture); they build on the Mac itself (14.2).
 
@@ -1002,6 +1034,9 @@ into all of them. Release steps: bump, merge to `main`, `git tag vX.Y.Z`, `git p
 | Tokens expire silently | Connection status on the Overview; Telegram warns when a connection fails 2 days in a row |
 | Lost laptop | Recommend FileVault (Mac) or BitLocker (Windows); the keychain locks on logout |
 | Malicious dependencies | Pinned versions (`requirements.txt`, `package-lock.json`, `Cargo.lock`), Dependabot on |
+| Cloud history leaks secrets or more than promised | Consent first; a fixed export list in `cloud/export.py`; a check that no secret value is in any file before upload; only the `drive.appdata` scope |
+| Someone approves a proposal through the web page | Needs the user's Google sign-in for this Cloud project; the page asks a second time; the engine only accepts `pending` proposals whose value is unchanged, through `proposals.decide()` with every safeguard |
+| A script on the web page steals the Google token | Token in memory only, about 1 hour, only `drive.appdata`; strict CSP; no raw HTML in reports |
 
 ## 16. Testing and CI
 
@@ -1016,6 +1051,8 @@ into all of them. Release steps: bump, merge to `main`, `git tag vX.Y.Z`, `git p
 - `packaging/smoke_test.py`: run the built sidecar with `serve --port 0 --stdin-watch`,
   wait for READY, `GET /api/health`, send `shutdown`, make sure the process exits within 10 seconds.
 - `tests.yml` (already exists): pytest + web build on Ubuntu for every push.
+- Cloud history: a fake Drive (`httpx.MockTransport`) for upload, decisions, Drive full, delete; the
+  export is checked for secrets and for the fixed field list.
 
 ## 17. Logs and monitoring
 
@@ -1153,6 +1190,9 @@ Three paths, done in order:
 - [YouTube Reporting API: revision history](https://developers.google.com/youtube/reporting/revision_history)
 - [Whop API: bounty submissions](https://docs.whop.com/api-reference/bounty-submissions/list-bounty-submissions.md)
 - [OpenAI pricing](https://developers.openai.com/api/docs/pricing), [Gemini pricing](https://aistudio.google.com/docs/pricing)
+- [Google Drive: app data folder](https://developers.google.com/workspace/drive/api/guides/appdata), [uploads](https://developers.google.com/workspace/drive/api/guides/manage-uploads), [errors](https://developers.google.com/workspace/drive/api/guides/handle-errors)
+- [Google OAuth for desktop apps](https://developers.google.com/identity/protocols/oauth2/native-app), [Google Identity Services token model](https://developers.google.com/identity/oauth2/web/guides/use-token-model)
+- [GitHub Pages custom workflows](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)
 
 ## 23. Open source references
 
@@ -1170,3 +1210,145 @@ APIs are called or for UI ideas. Official platform docs remain the source of tru
 
 Rule: code from MIT repos may be adapted with the source credited in a comment. Code from AGPL repos
 or repos without a license must not be copied.
+
+## 24. Cloud history (Google Drive) and the web page (M9)
+
+Optional. Anyone who runs the app can keep a copy of their history in their **own** Google Drive and
+open it from any device on a static web page: see the dashboard, read reports, and approve or reject
+proposals. There is still no server: the engine writes to Drive, the page reads Drive in the browser,
+and changes to social accounts are still only made by the engine on the user's computer. Cost: $0.
+
+Rejected: a Cloudflare Worker + D1 database (Rama would hold every user's data; the free plan allows
+10 ms of CPU per request; a full cloud engine would need a TypeScript rewrite and US$5 per month) and
+a browser-only app (platform tokens and schedules need the local engine).
+
+### 24.1 Google Cloud project and clients
+
+- One Google Cloud project owned by Rama, used **only** for cloud history (not the YouTube project:
+  revoking a token revokes the grant for the whole project, see 24.6).
+- OAuth consent screen: External, In production. One scope:
+  `https://www.googleapis.com/auth/drive.appdata` (non-sensitive, so no Google review and no user cap).
+- Two OAuth clients in that project: "Desktop app" for the engine, "Web application" for the page
+  (Authorized JavaScript origin = the GitHub Pages origin).
+- Client IDs never enter the repo (hard rule 14):
+  - Engine: `packaging/build_sidecar.py` writes `analyst/cloud_client.json` (git-ignored) from
+    `ANALYST_CLOUD_CLIENT_ID`, `ANALYST_CLOUD_CLIENT_SECRET`, `ANALYST_CLOUD_WEB_URL`; `release.yml`
+    fills them from repository secrets and variables. When running from source, the engine reads the
+    same environment variables.
+  - Page: `VITE_CLOUD_CLIENT_ID` at build time in `pages.yml`, from a repository variable.
+  - Without a client, the Cloud history card says "Not available in this build".
+- Desktop clients are public clients: Google says they cannot keep a secret, so the client secret
+  shipped in the app is not confidential. PKCE (S256) protects the code exchange.
+
+### 24.2 Consent first
+
+Nothing is sent to Drive before the user agrees to this notice. The same component is used in the
+Welcome wizard and in Settings:
+
+> **Save your history to your Google Drive?**
+> - What: weekly reports, proposals and your decisions, the log of changes, outcomes, Ask
+>   conversations, and your numbers for the dashboard (account totals, daily numbers, posts).
+> - Where: a hidden folder in your own Google Drive that only Social Analyst can open. It counts
+>   toward your Drive storage.
+> - Size: about 1–10 MB per year (free Drive storage is 15 GB).
+> - Never stored there: passwords, API keys, account logins.
+> - Why: see your history and approve proposals from any device on the Social Analyst web page.
+> - If your Drive is full, syncing pauses and everything stays safe on this computer.
+> - Turn it off or delete everything there any time in Settings.
+>
+> [Yes, use my Google Drive] [Not now]
+
+"Yes" stores `cloud.consent_at` and opens Google sign-in. "Not now" stores nothing. The engine syncs
+only when `cloud.consent_at` is set, `cloud.enabled` is true, and a refresh token exists. These
+`cloud.*` settings are written only by the cloud code, never through `PUT /api/settings`.
+
+### 24.3 Sign-in (engine)
+
+Loopback redirect like YouTube (`analyst/oauth/google_cloud.py`, plain httpx, no Google SDK):
+
+1. `POST /api/cloud/start {consent: true}` opens
+   `https://accounts.google.com/o/oauth2/v2/auth` with the scope above, PKCE S256,
+   `access_type=offline`, `prompt=consent`, and a one-use `state` (10 minutes).
+2. `GET /oauth/google-cloud/callback` exchanges the code at `https://oauth2.googleapis.com/token`.
+   If the granted `scope` lacks `drive.appdata` (the user unticked it), sign-in fails with a message.
+3. The refresh token goes to the keychain (`google_cloud_refresh_token`). Access tokens stay in
+   memory only. `GET drive/v3/about?fields=user(emailAddress)` gives the email shown in Settings
+   (`cloud.account`).
+4. `cloud.enabled = true`, and the first sync starts.
+
+### 24.4 Files in the app folder
+
+The Drive `appDataFolder`: hidden from the user and from other apps, only reachable by this Cloud
+project. Files there cannot be trashed, only deleted (deletion is permanent).
+
+| File | Written by | Contents |
+| --- | --- | --- |
+| `snapshot.json.gz` | engine | `{format: 1, app_version, synced_at, account, views, decision_notes}`. `views` maps a local API path to the same JSON the app shows: `/summary`, `/daily?days=90`, `/posts`, `/reports`, `/proposals`, `/proposals/{id}/history` (for proposals with actions), `/outcomes`, `/chat` |
+| `history-YYYY.json.gz` | engine | Every row of year YYYY from `reports`, `proposals`, `action_log`, `proposal_outcomes`, `chat_messages`, with a fixed column list (`cloud/export.py` `HISTORY_COLUMNS`) |
+| `decision-<proposal id>-<random>.json` | web page | `{format: 1, proposal_id, approve, value_sha256, decided_at}` |
+
+Never exported: settings, secrets, the `accounts` table, local file paths (`asset_path` becomes
+`has_asset`), the comment inbox (`comments` table), AI usage rows, logs, backups. Before every
+upload the engine checks that no stored secret value appears anywhere in the file and refuses to
+upload if one does.
+
+Updating a file uploads a new copy and then deletes the old one, so Drive keeps no old revisions
+that would count toward storage. If two copies exist (a crash between the two steps), the newest one
+counts and the others are deleted on the next sync. Size: a snapshot is about 0.1–0.5 MB compressed;
+a year of history about 0.5–5 MB. One upload is at most 5 MB (simple upload limit).
+
+### 24.5 Sync and decisions (`analyst/cloud/sync.py`)
+
+- The scheduler runs `cloud` every 5 minutes while the app runs and the schedule is not paused; it
+  returns at once when cloud history is off. Sync now (Settings) runs it immediately.
+- One run: list the app folder; apply decisions; build the snapshot and history files; upload only
+  files whose content hash (SHA-256 of the JSON without `synced_at`) changed. Hashes are kept in
+  `cloud.state`.
+- Decisions from the page, at most 50 per run, each at most 4 KB, oldest first:
+  - The JSON must match the format exactly; otherwise the file is deleted and a warning logged.
+  - The proposal must exist and be `pending`, the decision must be at most 14 days old, and
+    `value_sha256` must equal the SHA-256 of the current `proposed_value` (so an edit made in the app
+    after the page loaded is never approved blindly).
+  - Then `proposals.decide(conn, id, approve, via="cloud")`, the only path (hard rule 1). Every
+    safeguard in 9.2 applies: Whop clips blocked, one change per video per 14 days, thumbnail image
+    needed, expiry.
+  - A reason it was not applied (`ActionError`, wrong status, changed value) goes to
+    `cloud.state.decision_notes` and is shown on the page. The file is deleted after handling.
+- Drive full (HTTP 403 `storageQuotaExceeded`): sync pauses for 6 hours and tries again; the status
+  says "Your Google Drive is full. Cloud history is paused; everything is still saved on this
+  computer."; Telegram gets one message. Local data is never touched.
+- Expired or revoked sign-in (`invalid_grant`): status `needs_login`, with a Sign in again button.
+  Rate limits (403 `userRateLimitExceeded`/`rateLimitExceeded`, 429) and network errors: try on the
+  next run.
+
+### 24.6 Turn off and delete
+
+- Turn off: revoke the refresh token at `https://oauth2.googleapis.com/revoke`, delete it from the
+  keychain, `cloud.enabled = false`. The files stay in Drive. Google revokes per project, so the web
+  page also loses access.
+- Delete cloud history (asks a second time): delete every file in the app folder, then Turn off and
+  clear `cloud.consent_at`. The user can also do this in Google Drive: Settings > Manage apps >
+  Social Analyst > Delete hidden app data.
+
+### 24.7 The web page (cloud mode)
+
+- The same React app built with `npm run build:cloud` (Vite mode `cloud`) and published by
+  `pages.yml` to GitHub Pages. `HashRouter`, because GitHub Pages has no fallback for SPA paths.
+- Sign-in: Google Identity Services token model (`google.accounts.oauth2.initTokenClient`, scope
+  `drive.appdata`) on a button press. The access token (about 1 hour) lives in memory only, never in
+  `localStorage`. Sign out forgets the token and never calls `revoke`, because that would also sign
+  the app out (24.6).
+- `api.ts` in cloud mode answers GET requests from `snapshot.views`, so the read-only pages work
+  unchanged. `POST /proposals/{id}` writes a decision file. Every other write says "Open the Social
+  Analyst app on your computer to do this."
+- Pages: Overview, Content, Reports, Proposals, Ask (history only). Settings, Welcome, and Whop are
+  hidden. Proposals: Approve and Reject ask a second time, showing the change; after sending, the
+  proposal shows "Sent. The app on your computer applies it within 5 minutes while it runs." Edit,
+  thumbnail upload, Revert, and drafting replies stay in the app.
+- Before sign-in the page says what it reads and writes. With no snapshot: "No cloud history yet.
+  Turn it on in the Social Analyst app: Settings > Cloud history."
+- Content Security Policy (meta tag): `default-src 'self'`; `script-src 'self'
+  https://accounts.google.com/gsi/client`; `frame-src https://accounts.google.com/gsi/`;
+  `connect-src 'self' https://accounts.google.com/gsi/ https://www.googleapis.com`; `style-src 'self'
+  'unsafe-inline' https://accounts.google.com/gsi/style`; `img-src 'self' data: https:`. Reports are
+  rendered with `react-markdown` without raw HTML.

@@ -1,12 +1,13 @@
-export class ApiError extends Error {
-  status: number;
-  constructor(status: number, message: string) {
-    super(message);
-    this.status = status;
-  }
-}
+import { cloudRequest } from "./cloud/store";
+import { ApiError } from "./errors";
+
+export { ApiError };
+
+/** The cloud web page build (`npm run build:cloud`, BLUEPRINT 24.7): data comes from Google Drive. */
+export const CLOUD = import.meta.env.MODE === "cloud";
 
 export async function api<T>(path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
+  if (CLOUD) return cloudRequest<T>(path, init);
   const { json, ...rest } = init ?? {};
   const res = await fetch(`/api${path}`, {
     credentials: "same-origin",
@@ -122,10 +123,26 @@ export type Proposal = {
   executable: boolean;
   revertible: boolean;
   target_id: string | null;
-  asset_path: string | null;
+  asset_path?: string | null;
+  has_asset?: boolean; // cloud snapshot: the local path is never uploaded
   approved_via: string | null;
   executed_at: string | null;
   reverted_at: string | null;
+  cloud_sent?: "approve" | "reject"; // cloud page: a decision file waiting for the app
+  cloud_note?: string; // cloud page: why the app did not apply a decision
+};
+
+export type CloudStatus = {
+  available: boolean;
+  consent_at: string | null;
+  enabled: boolean;
+  account: string | null;
+  status: "off" | "on" | "needs_login" | "full" | "error";
+  last_sync_at: string | null;
+  last_error: string | null;
+  used_bytes: number | null;
+  web_url: string | null;
+  interval_minutes: number;
 };
 
 export type ViewerComment = {

@@ -3,6 +3,7 @@ import pytest
 from analyst import schedule, secrets, telegram_bot
 from analyst.ai import registry
 from analyst.ai.base import AIResult, AIUsage
+from analyst.oauth import google_cloud
 
 
 class FakeProvider:
@@ -44,11 +45,15 @@ def isolated_env(tmp_path, monkeypatch):
     monkeypatch.setenv("ANALYST_CONFIG", str(tmp_path / "no-config.yaml"))
     for name in ("ANALYST_DB", "ANALYST_DEV", "ANALYST_LAUNCH_TOKEN", "ANALYST_PARENT_PID",
                  "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE", "OPENAI_API_KEY",
-                 "GEMINI_API_KEY", "GOOGLE_API_KEY"):
+                 "GEMINI_API_KEY", "GOOGLE_API_KEY", "ANALYST_CLOUD_CLIENT_ID", "ANALYST_CLOUD_CLIENT_SECRET",
+                 "ANALYST_CLOUD_WEB_URL"):
         monkeypatch.delenv(name, raising=False)
     secrets.clear_memory()
     monkeypatch.setattr(telegram_bot, "_pairing", None)
     monkeypatch.setattr(schedule, "ACTIVE", None)
     monkeypatch.setattr(registry, "OVERRIDE", None)
+    # A cloud_client.json from a local sidecar build must not turn cloud history on in tests.
+    monkeypatch.setattr(google_cloud, "CLIENT_FILE", tmp_path / "no-cloud-client.json")
+    google_cloud.forget_access_token()
     yield
     secrets.clear_memory()

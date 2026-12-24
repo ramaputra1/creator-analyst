@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import html
+import threading
 
 from fastapi import APIRouter
 from fastapi.responses import HTMLResponse
 
 from analyst import db, jobs
-from analyst.oauth import google
+from analyst.cloud import sync as cloud_sync
+from analyst.oauth import google, google_cloud
 from analyst.oauth import tiktok as tiktok_login
 
 router = APIRouter()
@@ -33,6 +35,20 @@ def google_callback(state: str = "", code: str | None = None, error: str | None 
     finally:
         conn.close()
     return _page("YouTube connected", f"Channel: {channel}. You can close this tab and go back to Social Analyst.")
+
+
+@router.get(google_cloud.CALLBACK_PATH, include_in_schema=False)
+def google_cloud_callback(state: str = "", code: str | None = None, error: str | None = None):
+    conn = db.connect(jobs.DB_PATH)
+    try:
+        account = cloud_sync.finish_sign_in(conn, state, code, error)
+    except google_cloud.LoginError as e:
+        return _page("Cloud history not turned on", str(e), 400)
+    finally:
+        conn.close()
+    threading.Thread(target=jobs.cloud_sync, daemon=True).start()  # the first upload
+    return _page("Cloud history is on", f"Signed in as {account}. You can close this tab and go back to "
+                 "Social Analyst.")
 
 
 @router.get(tiktok_login.CALLBACK_PATH, include_in_schema=False)
