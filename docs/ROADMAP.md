@@ -182,6 +182,7 @@ Each user's history goes to their own Google Drive app folder, after they agree 
 - [x] M9.3 Sync (`analyst/cloud/`): export with a fixed list and a secret check, gzip, upload only changed files, decisions from the web page through `proposals.decide()`, Drive full, Turn off, Delete cloud history. Settings card and Welcome step with the notice.
 - [x] M9.4 Web page: cloud mode of the same React UI (`web/src/cloud/`), `pages.yml` to GitHub Pages.
 - [x] M9.5 Tests with a fake Drive (no network); setup guide (SETUP-API.md, "Cloud history").
+- [x] M9.5a Privacy policy page on GitHub Pages (`web/cloud-public/privacy.html`): Google keeps Publish app disabled without a home page, privacy policy link, and authorized domain.
 - [ ] M9.6 Manual test: Rama's Cloud project, turn on in the app, open the page on a phone, approve a proposal, see it applied (`docs/RELEASE-TEST.md`).
 
 Done when: a proposal approved on the web page on a phone is applied by the app on the laptop, and the

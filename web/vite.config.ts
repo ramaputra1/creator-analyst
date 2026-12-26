@@ -30,6 +30,8 @@ export default defineConfig(({ mode }) => {
     // GitHub Pages serves the page from a sub-folder, so asset paths are relative there.
     base: cloud ? "./" : "/",
     plugins: [react(), tailwindcss(), ...(cloud ? [cloudCsp()] : [])],
+    // cloud-public/privacy.html is the privacy policy that Google's Branding page links to; only the web page has it.
+    publicDir: cloud ? "cloud-public" : false,
     build: cloud ? { outDir: "dist-cloud" } : undefined,
     server: { proxy: { "/api": "http://localhost:8000" } },
   };

@@ -114,8 +114,16 @@ says "Cloud history is not available in this build" and the web page is not publ
    reuse the YouTube project: when a user turns cloud history off, Google revokes the grant for the
    whole project.
 2. APIs & Services > Library: enable the **Google Drive API**.
-3. Google Auth Platform > Branding: app name "Social Analyst", your support email, and the GitHub
-   Pages address as the home page. Audience: **External**, then **Publish app** (In production).
+3. Google Auth Platform > Branding:
+   - App name "Social Analyst", your support email, and your email as developer contact. No logo
+     (a logo needs Google's review).
+   - Application home page: `https://<your GitHub user>.github.io/creator-analyst/`.
+   - Application privacy policy link: `https://<your GitHub user>.github.io/creator-analyst/privacy.html`
+     (the page in `web/cloud-public/`, published with the web page).
+   - Authorized domains: `<your GitHub user>.github.io`. Save.
+
+   Then Audience: **External**, then **Publish app** (In production). The button stays disabled until
+   the home page, privacy policy link, and authorized domain are saved on the Branding page.
 4. Google Auth Platform > Data Access: add only `https://www.googleapis.com/auth/drive.appdata`
    ("See, create, and delete its own configuration data in your Google Drive"). It is a
    non-sensitive scope, so Google does not need to review the app and there is no 100-user cap.

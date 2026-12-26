@@ -1228,6 +1228,9 @@ a browser-only app (platform tokens and schedules need the local engine).
   revoking a token revokes the grant for the whole project, see 24.6).
 - OAuth consent screen: External, In production. One scope:
   `https://www.googleapis.com/auth/drive.appdata` (non-sensitive, so no Google review and no user cap).
+  Branding has no logo (a logo needs review) but needs a home page (the web page), a privacy policy
+  link (`privacy.html` next to it, from `web/cloud-public/`), and the GitHub Pages domain as an
+  authorized domain; without them Google keeps Publish app disabled.
 - Two OAuth clients in that project: "Desktop app" for the engine, "Web application" for the page
   (Authorized JavaScript origin = the GitHub Pages origin).
 - Client IDs never enter the repo (hard rule 14):
@@ -1347,6 +1350,10 @@ a year of history about 0.5–5 MB. One upload is at most 5 MB (simple upload li
   thumbnail upload, Revert, and drafting replies stay in the app.
 - Before sign-in the page says what it reads and writes. With no snapshot: "No cloud history yet.
   Turn it on in the Social Analyst app: Settings > Cloud history."
+- Privacy policy: a static `privacy.html` (Vite `publicDir` `web/cloud-public/`, only in the cloud
+  build) with its own CSP (`default-src 'none'`, no scripts). It repeats the notice in 24.2, says what
+  the app sends where, the Google API Services User Data Policy (Limited Use) statement, and how to
+  delete. The sign-in screen and the sidebar footer link to it.
 - Content Security Policy (meta tag): `default-src 'self'`; `script-src 'self'
   https://accounts.google.com/gsi/client`; `frame-src https://accounts.google.com/gsi/`;
   `connect-src 'self' https://accounts.google.com/gsi/ https://www.googleapis.com`; `style-src 'self'

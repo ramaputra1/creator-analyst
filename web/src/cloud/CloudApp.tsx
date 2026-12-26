@@ -10,6 +10,9 @@ import { load, type Snapshot } from "./store";
 
 type State = "loading" | "signed_out" | "busy" | "empty" | "ready" | "broken";
 
+// Next to index.html on GitHub Pages (web/cloud-public/privacy.html).
+const PRIVACY = "./privacy.html";
+
 function Frame({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-screen items-center justify-center p-4">
@@ -19,6 +22,9 @@ function Frame({ children }: { children: React.ReactNode }) {
           <p className="text-sm text-[var(--text-secondary)]">Your history from the app, on any device.</p>
         </div>
         {children}
+        <p className="text-xs text-[var(--text-secondary)]">
+          <a className="hover:underline" href={PRIVACY}>Privacy policy</a>
+        </p>
       </div>
     </div>
   );
@@ -117,6 +123,7 @@ export default function CloudApp() {
       <div className="flex gap-3">
         <button className="hover:underline" onClick={() => void read()}>Reload</button>
         <button className="hover:underline" onClick={leave}>Sign out</button>
+        <a className="hover:underline" href={PRIVACY}>Privacy</a>
       </div>
     </div>
   );

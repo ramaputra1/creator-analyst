@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy policy - Social Analyst</title>
+  <style>
+    :root { color-scheme: light dark; --text: #1d1d1f; --muted: #5f6368; --bg: #fafafa; --line: #e3e3e6; }
+    @media (prefers-color-scheme: dark) { :root { --text: #ececf0; --muted: #a0a3ab; --bg: #17181b; --line: #2c2e33; } }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    main { max-width: 44rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+    h1 { font-size: 1.75rem; margin: 0 0 .25rem; }
+    h2 { font-size: 1.15rem; margin: 2rem 0 .5rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+    p.meta { color: var(--muted); margin: 0 0 1.5rem; }
+    ul { padding-left: 1.25rem; }
+    li { margin: .25rem 0; }
+    a { color: inherit; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Privacy policy</h1>
+  <p class="meta">Social Analyst · Last updated December 25, 2026</p>
+
+  <p>
+    Social Analyst is an open-source desktop app for macOS and Windows that reads your YouTube, Instagram,
+    Facebook Page, and TikTok analytics and writes reports about them. It has no server and no user accounts.
+    The maker of the app never receives your data.
+  </p>
+
+  <h2>Data on your computer</h2>
+  <ul>
+    <li>Your analytics, reports, proposals, and settings are stored in a database on your computer.</li>
+    <li>Logins and API keys are stored in your operating system's keychain (Keychain on macOS, Credential
+      Manager on Windows), never in files.</li>
+    <li>The app sends data only to the services you connect: the platform APIs (to read your analytics and,
+      after you approve a change, to apply it), the AI provider you choose with your own key (numbers, post
+      titles and descriptions, and comment text when you ask for reply drafts), and your own Telegram bot if
+      you set one up.</li>
+  </ul>
+
+  <h2>Cloud history in your Google Drive (optional)</h2>
+  <p>
+    Cloud history is off until you turn it on in the app and agree to a notice that lists what is stored.
+    When it is on:
+  </p>
+  <ul>
+    <li>The app asks Google for one permission: <code>drive.appdata</code>. It lets Social Analyst create, read,
+      and delete files in a hidden folder of your own Google Drive that only Social Analyst can open. It cannot
+      see any of your other Drive files.</li>
+    <li>What is stored there: weekly reports, proposals and your decisions, the log of changes, outcomes, Ask
+      conversations, and your numbers for the dashboard (account totals, daily numbers, posts).</li>
+    <li>Never stored there: passwords, API keys, account logins, settings, or file paths on your computer.</li>
+    <li>The files count toward your Drive storage, about 1–10 MB per year.</li>
+    <li>The data goes straight from your computer to your Google Drive. It is not sent to the maker of the app
+      or to anyone else.</li>
+  </ul>
+
+  <h2>The web page</h2>
+  <ul>
+    <li>The Social Analyst web page runs in your browser. After you sign in with Google, it reads the hidden
+      Social Analyst folder in your Drive and adds your Approve or Reject choices there. The app on your
+      computer applies them.</li>
+    <li>Your Google sign-in is kept in the browser tab's memory only and ends after about an hour or when you
+      close the tab. The page sets no cookies, stores nothing in your browser, and has no analytics or ads.</li>
+    <li>The page is hosted by GitHub Pages, and the sign-in button is loaded from Google. Their own privacy
+      policies apply: <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">GitHub</a>,
+      <a href="https://policies.google.com/privacy">Google</a>.</li>
+  </ul>
+
+  <h2>Google user data</h2>
+  <p>
+    Social Analyst's use and transfer of information received from Google APIs adheres to the
+    <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data
+    Policy</a>, including the Limited Use requirements. Data from your Google account is used only to show you
+    your own history and apply the changes you approve. It is not sold, not used for ads, and not used to train
+    AI models.
+  </p>
+
+  <h2>Deleting your data</h2>
+  <ul>
+    <li>Cloud history: in the app, Settings &gt; Cloud history &gt; Delete cloud history. Or in Google Drive:
+      Settings &gt; Manage apps &gt; Social Analyst &gt; Delete hidden app data.</li>
+    <li>To stop access without deleting: Settings &gt; Cloud history &gt; Turn off, or remove Social Analyst at
+      <a href="https://myaccount.google.com/connections">myaccount.google.com/connections</a>.</li>
+    <li>Data on your computer: uninstall the app and delete its data folder.</li>
+  </ul>
+
+  <h2>Contact</h2>
+  <p>
+    Questions or requests: open an issue at
+    <a href="https://github.com/ramaputra1/creator-analyst/issues">github.com/ramaputra1/creator-analyst</a>.
+    If this policy changes, the new version is published on this page with a new date.
+  </p>
+</main>
+</body>
+</html>
