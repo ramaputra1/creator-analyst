@@ -82,6 +82,17 @@ def test_pages_workflow_builds_the_cloud_page():
         assert needed in wf, needed
 
 
+def test_cloud_page_ships_a_privacy_policy():
+    """Google keeps Publish app disabled without a privacy policy link (BLUEPRINT 24.1)."""
+    page = (ROOT / "web/cloud-public/privacy.html").read_text()
+    for needed in ("default-src 'none'", "drive.appdata", "Never stored there", "Limited Use",
+                   "api-services-user-data-policy", "Delete hidden app data", "Delete cloud history"):
+        assert needed in page, needed
+    assert "<script" not in page
+    assert 'publicDir: cloud ? "cloud-public" : false' in (ROOT / "web/vite.config.ts").read_text()
+    assert "./privacy.html" in (ROOT / "web/src/cloud/CloudApp.tsx").read_text()
+
+
 def test_build_writes_the_cloud_client_only_from_the_environment(tmp_path, monkeypatch):
     spec = importlib.util.spec_from_file_location("build_sidecar", ROOT / "packaging" / "build_sidecar.py")
     build = importlib.util.module_from_spec(spec)
