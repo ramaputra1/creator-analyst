@@ -195,11 +195,14 @@ def forget_access_token() -> None:
     _access = None
 
 
-def sign_out(conn: sqlite3.Connection, transport: httpx.BaseTransport | None = None) -> None:
-    """Revoke the grant (Google revokes it for the whole project, so the web page signs out too),
-    delete the refresh token, and turn cloud history off. A failed revoke is logged, not raised."""
+def sign_out(conn: sqlite3.Connection, transport: httpx.BaseTransport | None = None, revoke: bool = True) -> None:
+    """Revoke the grant (Google revokes it for the whole project, so the web page and other computers
+    sign out too), delete the refresh token, and turn cloud history off. A failed revoke is logged, not
+    raised. An away computer passes revoke=False so the home keeps working (BLUEPRINT 25.2)."""
     refresh = secrets.get_secret(SECRET)
-    if refresh:
+    if refresh and not revoke:
+        secrets.delete_secret(SECRET)
+    elif refresh:
         try:
             with httpx.Client(transport=transport, timeout=TIMEOUT) as http:
                 res = http.post(REVOKE_URL, data={"token": refresh})

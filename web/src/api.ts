@@ -135,15 +135,24 @@ export type Proposal = {
 export type CloudStatus = {
   available: boolean;
   consent_at: string | null;
+  consent_current: boolean;
   enabled: boolean;
   account: string | null;
-  status: "off" | "on" | "needs_login" | "full" | "error";
+  status: "off" | "on" | "needs_login" | "needs_consent" | "needs_name" | "away" | "full" | "error";
   last_sync_at: string | null;
   last_error: string | null;
   used_bytes: number | null;
   web_url: string | null;
   interval_minutes: number;
+  // Moving between computers (BLUEPRINT 25)
+  device: { id: string | null; name: string | null; suggested_name: string };
+  role: "solo" | "home" | "away";
+  away: { device_name: string; since: string; was_home: boolean } | null;
+  home: { device_id: string; device_name: string; since: string; last_active: string | null } | null;
+  moved_from: { device_name: string; at: string } | null;
 };
+
+export type MoveResult = CloudStatus & { reconnect: string[]; backup: string | null; tables: Record<string, number> };
 
 export type ViewerComment = {
   platform: string;

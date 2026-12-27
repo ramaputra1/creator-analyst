@@ -118,6 +118,7 @@ export default function CloudApp() {
   const footer = (
     <div className="space-y-2 text-xs text-[var(--text-secondary)]">
       {snap?.account && <p className="truncate" title={snap.account}>{snap.account}</p>}
+      {snap?.device_name && <p className="truncate" title={snap.device_name}>Runs on {snap.device_name}</p>}
       <p>Updated by the app {snap ? fmtDateTime(snap.synced_at) : "–"}</p>
       {error && <p className="text-[var(--critical)]">{error}</p>}
       <div className="flex gap-3">

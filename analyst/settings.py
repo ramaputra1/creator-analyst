@@ -56,6 +56,16 @@ class OutcomeRules(_Model):
     threshold_pct: float = Field(gt=0)
 
 
+DeviceName = Annotated[str, Field(min_length=1, max_length=60)]
+
+
+class Away(_Model):
+    """Another computer is the home (BLUEPRINT 25.2)."""
+    device_name: DeviceName
+    since: str
+    was_home: bool
+
+
 # Key -> type used to validate values written with set().
 TYPES: dict[str, Any] = {
     "general.timezone": Annotated[str, Field(min_length=1, max_length=64)],
@@ -89,10 +99,16 @@ TYPES: dict[str, Any] = {
     "cloud.enabled": bool,
     "cloud.account": str | None,
     "cloud.state": dict[str, Any],
+    "cloud.consent_version": Annotated[int, Field(ge=0)],
+    "device.id": Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")] | None,
+    "device.name": DeviceName | None,
+    "device.away": Away | None,
 }
 
-# Written only by the cloud code (consent, sign-in, sync), never through PUT /api/settings (BLUEPRINT 24.2).
-INTERNAL = frozenset({"cloud.consent_at", "cloud.enabled", "cloud.account", "cloud.state"})
+# Written only by the cloud code (consent, sign-in, sync, move), never through PUT /api/settings
+# (BLUEPRINT 24.2, 25). They also stay on this computer: the data copy and a move leave them out.
+INTERNAL = frozenset({"cloud.consent_at", "cloud.enabled", "cloud.account", "cloud.state", "cloud.consent_version",
+                      "device.id", "device.name", "device.away"})
 
 DEFAULTS: dict[str, Any] = {
     "general.timezone": "auto",
@@ -131,6 +147,10 @@ DEFAULTS: dict[str, Any] = {
     "cloud.enabled": False,
     "cloud.account": None,
     "cloud.state": {},
+    "cloud.consent_version": 0,
+    "device.id": None,
+    "device.name": None,
+    "device.away": None,
 }
 
 _ADAPTERS = {key: TypeAdapter(typ) for key, typ in TYPES.items()}

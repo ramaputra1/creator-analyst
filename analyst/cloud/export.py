@@ -1,10 +1,12 @@
-"""What cloud history uploads, and nothing else (BLUEPRINT 24.4, AGENTS.md hard rule 15).
+"""What cloud history uploads, and nothing else (BLUEPRINT 24.4, 25.4, AGENTS.md hard rule 15).
 
 snapshot.json.gz      the JSON the app's own pages show, made by the same functions as the local API
 history-YYYY.json.gz  every row of one year from five tables, with a fixed column list
+home.json             which computer runs Social Analyst (BLUEPRINT 25.1)
+data.sqlite.gz        the data copy for a move: the database without this computer's cloud.* and
+                      device.* settings and without local file paths
 
-Never exported: settings, secrets, the accounts table, local file paths, the comment inbox, AI usage,
-logs, backups. check_no_secrets() runs before every upload.
+Never exported: keychain secrets, logs, backups. check_no_secrets() runs before every upload.
 """
 
 from __future__ import annotations
@@ -14,17 +16,23 @@ import gzip
 import hashlib
 import json
 import sqlite3
+import tempfile
 from collections.abc import Iterable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
-from analyst import __version__, secrets
+from analyst import __version__, paths, secrets
 
 FORMAT = 1
 SNAPSHOT = "snapshot.json.gz"
 HISTORY_PREFIX = "history-"
 MIME = "application/gzip"
 DAILY_DAYS = 90  # the Overview page asks for /daily?days=90
+HOME = "home.json"
+DATA_COPY = "data.sqlite.gz"
+# Settings that belong to this computer only (BLUEPRINT 25.4): never in the data copy.
+LOCAL_SETTINGS = ("cloud.%", "device.%")
 
 # table -> (column that gives the year, exported columns). Table and column names are fixed here,
 # never taken from input.
@@ -96,9 +104,10 @@ def views(conn: sqlite3.Connection) -> dict[str, Any]:
     return out
 
 
-def snapshot(conn: sqlite3.Connection, account: str | None, notes: dict, now: dt.datetime) -> Upload:
-    body = {"format": FORMAT, "app_version": __version__, "account": account, "views": views(conn),
-            "decision_notes": notes}
+def snapshot(conn: sqlite3.Connection, account: str | None, notes: dict, now: dt.datetime,
+             device_name: str | None = None) -> Upload:
+    body = {"format": FORMAT, "app_version": __version__, "account": account, "device_name": device_name,
+            "views": views(conn), "decision_notes": notes}
     digest = sha256(canonical(body))
     return Upload(SNAPSHOT, digest, canonical({**body, "synced_at": now.isoformat(timespec="seconds")}))
 
@@ -118,8 +127,35 @@ def history(conn: sqlite3.Connection) -> list[Upload]:
     return out
 
 
-def build(conn: sqlite3.Connection, account: str | None, notes: dict, now: dt.datetime) -> list[Upload]:
-    return [snapshot(conn, account, notes, now), *history(conn)]
+def build(conn: sqlite3.Connection, account: str | None, notes: dict, now: dt.datetime,
+          device_name: str | None = None) -> list[Upload]:
+    return [snapshot(conn, account, notes, now, device_name), *history(conn)]
+
+
+def home_file(device_id: str, device_name: str, since: str) -> bytes:
+    """The body of home.json (BLUEPRINT 25.1)."""
+    return canonical({"format": FORMAT, "device_id": device_id, "device_name": device_name, "since": since,
+                      "app_version": __version__})
+
+
+def data_copy(conn: sqlite3.Connection) -> Upload:
+    """The database for a move (BLUEPRINT 25.4): a SQLite backup without this computer's own settings
+    and without local file paths, vacuumed so deleted pages are gone. The caller runs check_no_secrets."""
+    with tempfile.TemporaryDirectory(dir=paths.work_dir()) as tmp:
+        work, final = Path(tmp) / "work.db", Path(tmp) / "copy.db"
+        dest = sqlite3.connect(work)
+        try:
+            conn.backup(dest)
+            dest.execute("PRAGMA journal_mode=DELETE")
+            for pattern in LOCAL_SETTINGS:
+                dest.execute("DELETE FROM settings WHERE key LIKE ?", (pattern,))
+            dest.execute("UPDATE proposals SET asset_path=NULL")
+            dest.commit()
+            dest.execute("VACUUM INTO ?", (str(final),))
+        finally:
+            dest.close()
+        data = final.read_bytes()
+    return Upload(DATA_COPY, sha256(data), data)
 
 
 def secret_values() -> list[str]:
@@ -133,8 +169,9 @@ def secret_values() -> list[str]:
 
 
 def check_no_secrets(data: bytes, values: Iterable[str]) -> None:
-    text = data.decode("utf-8")
+    """Works on the raw bytes, so it covers the JSON files and the SQLite data copy alike."""
     for value in values:
-        if value in text or json.dumps(value)[1:-1] in text:
-            raise SecretInExport("A stored key or token was found in the cloud history files, so nothing "
-                                 "was uploaded. Please report this.")
+        for form in {value, json.dumps(value)[1:-1]}:
+            if form.encode("utf-8") in data:
+                raise SecretInExport("A stored key or token was found in the cloud history files, so nothing "
+                                     "was uploaded. Please report this.")

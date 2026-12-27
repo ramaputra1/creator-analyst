@@ -20,8 +20,9 @@ const NAV = [
   { to: "/settings", label: "Settings", app: true },
 ];
 
-/** `footer` sits under the navigation (the cloud page shows the account and sync time there). */
-export default function Shell({ footer }: { footer?: ReactNode }) {
+/** `footer` sits under the navigation (the cloud page shows the account and sync time there); `banner` sits
+ * above every page (the app shows "This computer is paused" there, BLUEPRINT 25.6). */
+export default function Shell({ footer, banner }: { footer?: ReactNode; banner?: ReactNode }) {
   const [pending, setPending] = useState(0);
   useEffect(() => {
     api<{ status: string }[]>("/proposals").then((p) => setPending(p.filter((x) => x.status === "pending").length)).catch(() => {});
@@ -51,6 +52,7 @@ export default function Shell({ footer }: { footer?: ReactNode }) {
         {footer && <div className="px-5 pb-4 md:mt-auto">{footer}</div>}
       </aside>
       <main className="mx-auto w-full max-w-6xl flex-1 p-4 md:p-8">
+        {banner}
         <Routes>
           <Route path="/" element={<Overview />} />
           <Route path="/content" element={<Content />} />

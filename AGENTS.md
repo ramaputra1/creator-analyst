@@ -85,10 +85,13 @@ cd desktop/src-tauri && cargo clippy --all-targets -- -D warnings && cargo test
 13. Open source repos in BLUEPRINT section 23 are references only. Never copy AGPL or unlicensed
     code; MIT code may be adapted with its source credited in a comment.
 14. This repo is public. Never commit personal data, real account IDs, tokens, or OAuth client files.
-15. Cloud history (BLUEPRINT section 24): nothing goes to Google Drive before the user agreed to the
-    notice (`cloud.consent_at`). Only `analyst/cloud/export.py` decides what is uploaded, from a fixed
-    list; never secrets, settings, or local paths. Decisions from the web page are applied only through
-    `proposals.decide()`. The web page keeps its Google token in memory only.
+15. Cloud history (BLUEPRINT sections 24 and 25): nothing goes to Google Drive before the user agreed to
+    the current notice (`cloud.consent_at`, `cloud.consent_version`). Only `analyst/cloud/export.py`
+    decides what is uploaded: the fixed snapshot and history lists, and the data copy without
+    `cloud.*`/`device.*` settings or local paths. No keychain secret is ever uploaded; every file passes
+    the secret check. Decisions from the web page are applied only through `proposals.decide()`. A move
+    only copies rows of known tables from the data copy, never runs it. Only the home computer runs jobs
+    or changes accounts. The web page keeps its Google token in memory only.
 
 ## Code style
 
@@ -127,7 +130,7 @@ cd desktop/src-tauri && cargo clippy --all-targets -- -D warnings && cargo test
 | `analyst/metrics.py` | Every number for reports and the UI |
 | `analyst/ai/` | `registry.py` (the only way to call an AI: budget, JSON check, `ai_usage`), `pricing.py`, `base.py`, one `*_provider.py` per provider |
 | `analyst/report.py`, `chat.py` | Report and Q&A prompts |
-| `analyst/cloud/` | Cloud history (BLUEPRINT 24): `drive.py` (Drive REST in the app folder), `export.py` (snapshot and history files, fixed list, secret check), `sync.py` (sync, decisions from the web, Drive full, turn off, delete) |
+| `analyst/cloud/` | Cloud history (BLUEPRINT 24, 25): `drive.py` (Drive REST in the app folder, resumable upload), `export.py` (snapshot, history, and data copy; fixed list, secret check), `sync.py` (sync, decisions from the web, Drive full, turn off, delete), `home.py` (which computer is the home, away pause), `restore.py` (Move here: read-only copy, known tables only) |
 | `analyst/proposals.py` | Proposal prompt, `decide()`, `revert()`, `edit()`, `expire()`, thumbnail upload, safeguards, `action_log` |
 | `analyst/comments.py`, `outcomes.py` | Comment reply drafts; outcome tracker (baseline, day-7 and day-14 checks) |
 | `analyst/alerts.py` | Alert rules without AI |

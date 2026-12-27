@@ -3,7 +3,12 @@ import pytest
 from analyst import schedule, secrets, telegram_bot
 from analyst.ai import registry
 from analyst.ai.base import AIResult, AIUsage
+from analyst.cloud import sync as cloud_sync
 from analyst.oauth import google_cloud
+
+
+def _no_drive():
+    raise AssertionError("a test reached the real Google Drive; pass a fake Drive or patch sync.new_drive")
 
 
 class FakeProvider:
@@ -55,5 +60,6 @@ def isolated_env(tmp_path, monkeypatch):
     # A cloud_client.json from a local sidecar build must not turn cloud history on in tests.
     monkeypatch.setattr(google_cloud, "CLIENT_FILE", tmp_path / "no-cloud-client.json")
     google_cloud.forget_access_token()
+    monkeypatch.setattr(cloud_sync, "new_drive", _no_drive)  # tests pass a fake Drive (rule 8)
     yield
     secrets.clear_memory()

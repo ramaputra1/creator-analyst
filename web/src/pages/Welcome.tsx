@@ -1,6 +1,6 @@
 // First-run wizard: BLUEPRINT section 12 (Welcome). Shown while general.welcome_done is false.
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { api, saveSettings, type Connections, type SecretStatus, type Status } from "../api";
+import { api, saveSettings, type CloudStatus, type Connections, type SecretStatus, type Status } from "../api";
 import {
   AiQuickSetup, CloudConnect, FacebookConnect, InstagramConnect, StatusBadge, TelegramConnect, TikTokConnect, TikTokCsvImport,
   useConnections, YouTubeConnect,
@@ -115,6 +115,8 @@ export default function Welcome({ onDone }: { onDone: () => void }) {
   const [collected, setCollected] = useState(false);
   const [cloudOn, setCloudOn] = useState(false);
   const secrets = useApi<SecretStatus>("/secrets");
+  const cloud = useApi<CloudStatus>("/cloud");
+  const movedFrom = cloud.data?.role === "home" ? cloud.data.moved_from : null;
   const conns = useConnections();
   const [error, setError] = useState<string | null>(null);
   const markCollected = useCallback(() => setCollected(true), []);
@@ -145,9 +147,23 @@ export default function Welcome({ onDone }: { onDone: () => void }) {
           <p className="mt-1 text-sm text-[var(--text-secondary)]">
             Five short steps. Each one can be skipped and done later in Settings. Keys stay in this computer's keychain.
           </p>
+          {!movedFrom && (
+            <button className="mt-1 text-sm text-[var(--series-1)] hover:underline" onClick={() => setStep(3)}>
+              Moving Social Analyst from another computer? Start with Cloud history.
+            </button>
+          )}
         </div>
         <button className="text-sm text-[var(--text-secondary)] hover:underline" onClick={finish}>Skip setup</button>
       </div>
+
+      {movedFrom && (
+        <div className="mb-4">
+          <Note tone="good">
+            Moved from {movedFrom.device_name}. Your data is here. Connect your accounts and keys on this computer: logins
+            never go to Google Drive, so each computer needs them once.
+          </Note>
+        </div>
+      )}
 
       <ol className="mb-5 flex gap-2" aria-label="Setup steps">
         {STEPS.map((s, i) => (

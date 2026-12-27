@@ -14,6 +14,7 @@ export type Snapshot = {
   app_version: string;
   synced_at: string;
   account: string | null;
+  device_name?: string | null;  // the computer that runs Social Analyst (BLUEPRINT 25.6)
   views: Record<string, unknown>;
   decision_notes: Record<string, { at: string; message: string }>;
 };

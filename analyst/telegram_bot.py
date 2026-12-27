@@ -46,6 +46,7 @@ Or just type a question, for example: "why did views drop this week?" """
 
 PAIRING_SECONDS = 10 * 60
 PAIRING_MAX_TRIES = 5
+AWAY_SLEEP = 60  # seconds between checks while another computer runs Social Analyst
 _pairing: dict | None = None  # {"code": "123456", "expires": monotonic seconds, "tries": int}
 _pairing_lock = threading.Lock()
 
@@ -156,6 +157,9 @@ class Bot:
                     conn, "telegram", "connected" if self.owner else "not_connected", display_name=username,
                     last_error=None))
             while True:
+                if await asyncio.to_thread(self._with_conn, lambda conn, cfg: cfg["device.away"]):
+                    await asyncio.sleep(AWAY_SLEEP)  # another computer is the home; its bot answers (BLUEPRINT 25.3)
+                    continue
                 try:
                     updates = await self.call(client, "getUpdates", offset=self.offset, timeout=50,
                                               allowed_updates=["message", "callback_query"])

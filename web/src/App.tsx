@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { BrowserRouter } from "react-router-dom";
 import { api, ApiError, CLOUD, type SettingsValues } from "./api";
 import CloudApp from "./cloud/CloudApp";
+import { HomeBanner, HomeFooter } from "./components/connect";
 import { ErrorNote } from "./components/ui";
 import Shell from "./Shell";
 import Welcome from "./pages/Welcome";
@@ -45,7 +46,7 @@ function LocalApp() {
   if (state === "welcome") return <Welcome onDone={() => setState("in")} />;
   return (
     <BrowserRouter>
-      <Shell />
+      <Shell banner={<HomeBanner />} footer={<HomeFooter />} />
     </BrowserRouter>
   );
 }

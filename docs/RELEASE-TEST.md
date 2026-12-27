@@ -1,4 +1,4 @@
-# Release test checklist (M7.2, M7.4, and M9.6)
+# Release test checklist (M7.2, M7.4, M9.6, and M10.6)
 
 Run this for the first release, and again when the shell, the sidecar, or packaging changes.
 Tick each box in the pull request or the release notes.
@@ -54,3 +54,23 @@ Windows 10 or 11, 64-bit, ideally a clean user account.
 - [ ] Sign out on the page: the app's card still says "On".
 - [ ] Turn off: the page loses access after its token ends; the files stay. Turn on again works.
 - [ ] Delete cloud history: Manage apps in Google Drive shows no hidden data any more.
+
+## M10.6 Move between computers
+
+Two computers (A and B), the same Google account, cloud history on A first.
+
+- [ ] A: turning on asks for a name under the notice (the field suggests the computer's name). Settings
+      shows "This computer runs Social Analyst: <A>", and the sidebar says "Runs on this computer".
+- [ ] A computer that agreed to the old notice (v0.4.0) shows the updated notice once; after "Yes" it
+      syncs again without a new Google sign-in.
+- [ ] B: install, Welcome > Cloud history, name B, sign in. B shows "Social Analyst runs on <A>. This
+      computer is paused." on every page; Collect on B says "Paused"; nothing new appears in Drive.
+- [ ] B: Move here asks a second time, then the app reloads into Welcome with "Moved from <A>". The
+      reports, proposals, numbers, and schedule from A are there; `backups/before-move-*.db` exists.
+- [ ] B: the accounts whose logins are not on B say "Login needed"; connect them, paste the AI key and
+      the Telegram token, pair Telegram again.
+- [ ] A: within 5 minutes (or at its next start) A shows "Social Analyst moved to <B>"; Telegram (still
+      paired on A) gets one message; Collect and Approve on A say "Paused".
+- [ ] The web page footer says "Runs on <B>"; approving there is applied by B.
+- [ ] A: Turn off does not sign B out (B's card still says "On").
+- [ ] Move back to A: A's data matches B's, A's Telegram pairing still works, B pauses.

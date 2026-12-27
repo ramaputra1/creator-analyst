@@ -23,6 +23,7 @@ log = logging.getLogger(__name__)
 
 DB_PATH = str(paths.db_path())  # `serve --db` and the tests point this somewhere else
 JOBS = ("collect", "alerts", "report", "backup", "refresh_tokens", "outcomes")
+HOME_ONLY = frozenset(JOBS) - {"backup"}  # the local backup also runs on an away computer
 _running: set[str] = set()
 _lock = threading.Lock()
 
@@ -39,6 +40,15 @@ def _run(name: str, fn) -> str:
             return "already running"
         _running.add(name)
     conn = db.connect(DB_PATH)
+    if name in HOME_ONLY:
+        from analyst.cloud import home
+        paused = home.paused_reason(conn)  # another computer runs Social Analyst (BLUEPRINT 25.3)
+        if paused:
+            conn.close()
+            with _lock:
+                _running.discard(name)
+            log.info("Job %s skipped: %s", name, paused)
+            return paused
     cur = conn.execute("INSERT INTO job_runs (job, started_at) VALUES (?, ?)", (name, db.now()))
     conn.commit()
     run_id = cur.lastrowid

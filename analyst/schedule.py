@@ -106,9 +106,10 @@ class Schedule:
         self.tz = timezone_name(cfg)
         for job, trigger in triggers(cfg, self.tz).items():
             self.scheduler.add_job(jobs.FUNCTIONS[job], trigger, id=job, replace_existing=True)
-        # Cloud history (BLUEPRINT 24.5): returns at once while it is off.
+        # Cloud history (BLUEPRINT 24.5): returns at once while it is off. It also runs right away, so a
+        # computer that was off during a move learns it before the catch-up jobs (BLUEPRINT 25.3).
         self.scheduler.add_job(jobs.cloud_sync, IntervalTrigger(minutes=CLOUD_MINUTES), id="cloud",
-                               replace_existing=True)
+                               replace_existing=True, next_run_time=dt.datetime.now(dt.UTC))
 
     def start(self, catch_up: bool = True) -> None:
         cfg = self._config()

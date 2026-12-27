@@ -37,6 +37,14 @@ def backups_dir() -> Path:
     return data_dir() / "backups"
 
 
+def work_dir() -> Path:
+    """Temporary files of the cloud data copy and a move (inside the data folder: macOS clears the
+    system temp folder of a running app after a few days)."""
+    path = data_dir() / "work"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 def thumbnails_dir() -> Path:
     """Uploaded thumbnails and the old ones saved before a change (so Revert can put them back)."""
     path = data_dir() / "thumbnails"

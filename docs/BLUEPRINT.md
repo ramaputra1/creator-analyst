@@ -1,6 +1,7 @@
 # Social Analyst Blueprint (desktop app)
 
-Design version 1.1, December 23, 2026 (1.0: December 15; 1.1 adds cloud history, section 24). Owner: Rama.
+Design version 1.2, December 26, 2026 (1.0: December 15; 1.1 adds cloud history, section 24; 1.2 adds
+moving between computers, section 25). Owner: Rama.
 
 This document is the source of truth for AI coding agents and for Rama. The work order is in
 [ROADMAP.md](ROADMAP.md), the agent's working rules in [../AGENTS.md](../AGENTS.md), how to get
@@ -16,7 +17,8 @@ as a social media manager: weekly reports, Q&A, alerts, and change proposals. Pr
 through official APIs only after Rama presses Approve, can be reverted, and have their impact measured.
 Every feature also works through a Telegram bot. There is no server: data and API keys stay on Rama's
 laptop. Optionally, after Rama agrees to a notice, a copy of the history goes to Rama's own Google Drive,
-so a web page can show it and approve proposals from any device (section 24).
+so a web page can show it and approve proposals from any device (section 24), and the app can move to
+another computer with one confirmation (section 25).
 
 A tested code starting point already exists (19 tests passing): a Python FastAPI engine, a YouTube
 collector, a metrics engine, Claude reports and proposals, a Telegram bot, and a 7-page React UI. The
@@ -38,6 +40,7 @@ AI providers, and the outcome tracker.
 | G7 | Every setting lives inside the app: API keys, account connections, AI choice, schedule. No `.env` file. |
 | G8 | Mac (`.dmg`) and Windows (`.exe`) installers, runs in the tray, starts automatically at login. |
 | G9 | Optional cloud history in the user's own Google Drive, and a web page to see it and approve proposals from any device (section 24). |
+| G10 | Move the app to another computer: one confirmation, the data follows through Google Drive, the old computer stops by itself (section 25). |
 
 ### Non-goals (do not build)
 
@@ -373,9 +376,14 @@ Non-secret settings are stored as JSON per key. `settings.py` holds `DEFAULTS` a
 | `cloud.consent_at` | `null` | When the user agreed to the cloud history notice (24.2) |
 | `cloud.enabled` | `false` | Cloud history on |
 | `cloud.account` | `null` | The Google account email, shown in Settings |
-| `cloud.state` | `{}` | Sync state: `last_sync_at`, `last_error`, `full_since`, `needs_login`, `used_bytes`, `hashes`, `decision_notes` |
+| `cloud.state` | `{}` | Sync state: `last_sync_at`, `last_error`, `full_since`, `needs_login`, `used_bytes`, `hashes`, `decision_notes`, `home`, `home_checked_at`, `data_uploaded_at`, `data_action_id`, `moved_from` |
+| `cloud.consent_version` | `0` | Version of the notice the user agreed to (24.2); the current one is 2 |
+| `device.id` | `null` | Random id of this computer, made on first use (25.1) |
+| `device.name` | `null` | Name the user gave this computer (25.1) |
+| `device.away` | `null` | `{device_name, since, was_home}` while another computer is the home (25.2) |
 
-The `cloud.*` keys are only written by the cloud code; `PUT /api/settings` refuses them.
+The `cloud.*` and `device.*` keys are only written by the cloud code; `PUT /api/settings` refuses them.
+They stay on this computer: the data copy (25.4) leaves them out, and a move keeps this computer's own.
 
 ### 5.5 Secrets (keychain)
 
@@ -535,8 +543,12 @@ Every endpoint under `/api` uses JSON and needs the session cookie, except those
 | `GET /api/ai/models?provider=` | Model list with prices (Ollama from `/api/tags`) | M4 |
 | `POST /api/system/open-folder` `{which: data, logs}` | Open a folder in Finder/Explorer | M3 |
 | `POST /api/system/backup`, `GET /api/system/export` | Backup (M3) and CSV zip export | Backup M3 |
-| `GET /api/cloud` | Cloud history status: `available`, `consent_at`, `enabled`, `account`, `status` (`off`, `on`, `needs_login`, `full`, `error`), `last_sync_at`, `last_error`, `used_bytes`, `web_url` | M9 |
-| `POST /api/cloud/start` `{consent: true}` | Record consent, open Google sign-in | M9 |
+| `GET /api/cloud` | Cloud history status: `available`, `consent_at`, `consent_current`, `enabled`, `account`, `status` (`off`, `on`, `needs_login`, `needs_consent`, `needs_name`, `away`, `full`, `error`), `last_sync_at`, `last_error`, `used_bytes`, `web_url`, `device` (`id`, `name`, `suggested_name`), `role` (`solo`, `home`, `away`), `home` (`device_name`, `since`, `last_active`), `away`, `moved_from` | M9, M10 |
+| `POST /api/cloud/start` `{consent: true, device_name}` | Record consent and this computer's name, open Google sign-in | M9, M10 |
+| `POST /api/cloud/consent` `{consent: true}` | Agree to a newer notice without signing in again | M10 |
+| `POST /api/cloud/device` `{name}` | Name or rename this computer | M10 |
+| `POST /api/cloud/move` `{confirm: true, start_empty?: true}` | Move Social Analyst to this computer (25.5) | M10 |
+| `POST /api/cloud/unpause` `{confirm: true}` | Let an away computer run again without moving (25.2) | M10 |
 | `GET /oauth/google-cloud/callback` | Cloud sign-in callback, validated with `state` | M9, no cookie |
 | `POST /api/cloud/sync`, `POST /api/cloud/off`, `POST /api/cloud/delete` `{confirm: true}` | Sync now, Turn off, Delete cloud history | M9 |
 
@@ -1037,6 +1049,8 @@ into all of them. Release steps: bump, merge to `main`, `git tag vX.Y.Z`, `git p
 | Cloud history leaks secrets or more than promised | Consent first; a fixed export list in `cloud/export.py`; a check that no secret value is in any file before upload; only the `drive.appdata` scope |
 | Someone approves a proposal through the web page | Needs the user's Google sign-in for this Cloud project; the page asks a second time; the engine only accepts `pending` proposals whose value is unchanged, through `proposals.decide()` with every safeguard |
 | A script on the web page steals the Google token | Token in memory only, about 1 hour, only `drive.appdata`; strict CSP; no raw HTML in reports |
+| A planted or damaged data copy in Drive | A move never runs the file: it is opened read-only with `trusted_schema=OFF`, checked with `integrity_check`, and only rows of this app's own tables and columns are copied (views, triggers, and other tables are ignored); settings are validated one by one; the Telegram pairing and a non-local Ollama address are dropped; every change to an account still needs approval |
+| Two computers change the same accounts | One home computer (25.1); an away computer skips jobs, refuses `decide()`/`revert()`, and stops the Telegram bot; it checks `home.json` before jobs and decisions when its last check is older than 5 minutes |
 
 ## 16. Testing and CI
 
@@ -1053,6 +1067,9 @@ into all of them. Release steps: bump, merge to `main`, `git tag vX.Y.Z`, `git p
 - `tests.yml` (already exists): pytest + web build on Ubuntu for every push.
 - Cloud history: a fake Drive (`httpx.MockTransport`) for upload, decisions, Drive full, delete; the
   export is checked for secrets and for the fixed field list.
+- Moving (25): two databases on one fake Drive: claim home, move, move back, the away computer pauses
+  jobs, decisions, and the bot; a planted data copy (triggers, views, extra tables, bad settings, newer
+  schema, gzip bomb) changes nothing it should not; a large copy uses the resumable upload.
 
 ## 17. Logs and monitoring
 
@@ -1250,20 +1267,27 @@ Welcome wizard and in Settings:
 
 > **Save your history to your Google Drive?**
 > - What: weekly reports, proposals and your decisions, the log of changes, outcomes, Ask
->   conversations, and your numbers for the dashboard (account totals, daily numbers, posts).
+>   conversations, your numbers for the dashboard, and a full copy of the app's data (numbers, posts,
+>   comments, settings) so you can move Social Analyst to another computer.
 > - Where: a hidden folder in your own Google Drive that only Social Analyst can open. It counts
 >   toward your Drive storage.
-> - Size: about 1–10 MB per year (free Drive storage is 15 GB).
+> - Size: about 1–20 MB per year (free Drive storage is 15 GB).
 > - Never stored there: passwords, API keys, account logins.
-> - Why: see your history and approve proposals from any device on the Social Analyst web page.
+> - Why: see your history and approve proposals from any device on the Social Analyst web page, and
+>   move the app to another computer.
 > - If your Drive is full, syncing pauses and everything stays safe on this computer.
 > - Turn it off or delete everything there any time in Settings.
 >
+> Name this computer: [Rama's MacBook Pro]
+>
 > [Yes, use my Google Drive] [Not now]
 
-"Yes" stores `cloud.consent_at` and opens Google sign-in. "Not now" stores nothing. The engine syncs
-only when `cloud.consent_at` is set, `cloud.enabled` is true, and a refresh token exists. These
-`cloud.*` settings are written only by the cloud code, never through `PUT /api/settings`.
+"Yes" stores `cloud.consent_at`, `cloud.consent_version` (2), and `device.name`, then opens Google
+sign-in. "Not now" stores nothing. The engine syncs only when the user agreed to the current notice
+version, `cloud.enabled` is true, and a refresh token exists. A computer that agreed to version 1 (it
+had no data copy) syncs nothing until the user agrees again: Settings shows the notice with "Yes"
+(`POST /api/cloud/consent`), no new sign-in. These `cloud.*` settings are written only by the cloud
+code, never through `PUT /api/settings`.
 
 ### 24.3 Sign-in (engine)
 
@@ -1289,16 +1313,20 @@ project. Files there cannot be trashed, only deleted (deletion is permanent).
 | `snapshot.json.gz` | engine | `{format: 1, app_version, synced_at, account, views, decision_notes}`. `views` maps a local API path to the same JSON the app shows: `/summary`, `/daily?days=90`, `/posts`, `/reports`, `/proposals`, `/proposals/{id}/history` (for proposals with actions), `/outcomes`, `/chat` |
 | `history-YYYY.json.gz` | engine | Every row of year YYYY from `reports`, `proposals`, `action_log`, `proposal_outcomes`, `chat_messages`, with a fixed column list (`cloud/export.py` `HISTORY_COLUMNS`) |
 | `decision-<proposal id>-<random>.json` | web page | `{format: 1, proposal_id, approve, value_sha256, decided_at}` |
+| `home.json` | engine | `{format: 1, device_id, device_name, since, app_version}`: which computer runs Social Analyst (25.1) |
+| `data.sqlite.gz` | engine (home only) | Full data copy for a move (25.4) |
 
-Never exported: settings, secrets, the `accounts` table, local file paths (`asset_path` becomes
-`has_asset`), the comment inbox (`comments` table), AI usage rows, logs, backups. Before every
-upload the engine checks that no stored secret value appears anywhere in the file and refuses to
-upload if one does.
+The snapshot and history files never contain settings, the `accounts` table, local file paths
+(`asset_path` becomes `has_asset`), the comment inbox, or AI usage rows. The data copy has those
+(except local paths and this computer's `cloud.*`/`device.*` settings) and nothing else: no keychain
+item is ever uploaded, nor logs or backups. Before every upload the engine checks that no stored secret
+value appears anywhere in the file and refuses to upload if one does.
 
 Updating a file uploads a new copy and then deletes the old one, so Drive keeps no old revisions
 that would count toward storage. If two copies exist (a crash between the two steps), the newest one
 counts and the others are deleted on the next sync. Size: a snapshot is about 0.1–0.5 MB compressed;
-a year of history about 0.5–5 MB. One upload is at most 5 MB (simple upload limit).
+a year of history about 0.5–5 MB; the data copy about 0.1–10 MB. Files up to 5 MB use one multipart
+upload, larger ones a resumable upload (one `PUT` to the session URI).
 
 ### 24.5 Sync and decisions (`analyst/cloud/sync.py`)
 
@@ -1359,3 +1387,99 @@ a year of history about 0.5–5 MB. One upload is at most 5 MB (simple upload li
   `connect-src 'self' https://accounts.google.com/gsi/ https://www.googleapis.com`; `style-src 'self'
   'unsafe-inline' https://accounts.google.com/gsi/style`; `img-src 'self' data: https:`. Reports are
   rendered with `react-markdown` without raw HTML.
+
+## 25. Move between computers (M10)
+
+Cloud history (section 24) is the only link between computers: there is still no server. Without it,
+each install works on its own, as before.
+
+### 25.1 One home computer
+
+- With cloud history on, one computer is the **home**: it runs the schedule, the Telegram bot, and
+  every change to an account, and it uploads to Drive. Any other computer signed in to the same Google
+  account is **away** and stays paused.
+- Each computer has `device.id` (random, made on first use) and `device.name`, which the user types
+  when turning on cloud history (1–60 characters; the field suggests the computer's own name). Both
+  stay on that computer.
+- `home.json` in the app folder says which computer is the home. Only the engine writes it. There is
+  no lock on Drive, so the last write wins; a move is a deliberate act, so a race is unlikely, and the
+  computer that loses finds out at its next check.
+
+### 25.2 Each sync checks the home first
+
+- No `home.json`: this computer claims the home (it needs a name; without one the status is
+  `needs_name` and nothing is uploaded).
+- This computer: the usual sync (24.5) plus the data copy (25.4).
+- Another computer: `device.away = {device_name, since, was_home}`. No decisions are applied and nothing
+  is uploaded. If this computer was the home, Telegram gets one message: "Social Analyst moved to
+  <name>. <this name> is paused."
+- `device.away` is a local setting and survives Turn off, so an away computer never starts working
+  again by itself. Only Move here (25.5) clears it, or Unpause (`POST /api/cloud/unpause`, with a
+  warning to use it only when Social Analyst no longer runs on the other computer).
+- An away computer cannot delete cloud history (that would delete the home's files).
+
+### 25.3 What an away computer does not do
+
+- Jobs (`jobs._run`): collect, alerts, report, refresh_tokens, and outcomes return "Paused: Social
+  Analyst runs on <name>." without a `job_runs` row. The local backup still runs.
+- `proposals.decide()` and `proposals.revert()` raise `ActionError` with the same message.
+- The Telegram bot stops polling, so only the home's bot answers.
+- Fresh enough: before a job, `decide()`, or `revert()`, when cloud history is on and the last home
+  check is older than 5 minutes, the engine reads `home.json` first. When Drive cannot be reached it
+  keeps the last known answer. The cloud job also runs right after the engine starts, so a computer
+  that was off during a move finds out before the catch-up jobs (60 seconds after start).
+
+### 25.4 The data copy (`data.sqlite.gz`)
+
+- Made only by the home, in `cloud/export.py`: the SQLite backup API copies the database to a temporary
+  file in the data folder; the copy loses its `cloud.*` and `device.*` settings and every
+  `proposals.asset_path`; `VACUUM` drops deleted pages; the secret check runs on the bytes (plain and
+  JSON-escaped); then gzip.
+- Uploaded when it changed, at most once an hour, and at the next sync after an account change
+  (`action_log` grew). Files over 5 MB use the resumable upload.
+- It holds everything else in the database: numbers, posts, comments, reports, proposals, chat, AI
+  usage (so the monthly budget continues), non-secret settings, and connected account names.
+- A pending thumbnail proposal loses its image: upload it again on the new computer.
+
+### 25.5 Move here
+
+On computer B, after sign-in, when another computer is the home, Settings > Cloud history and a
+banner on every page ask:
+
+> **Move Social Analyst to this computer?** It runs on <A> now (last active <time>) and stops there.
+> The data on this computer is replaced by the copy from <A>; a backup of this computer's data is
+> kept. [Move here] [Not now]
+
+`POST /api/cloud/move {confirm: true}` (`cloud/restore.py`):
+
+1. Download the newest data copy: at most 50 MB compressed and 500 MB unpacked.
+2. Open it read-only (`mode=ro`, `trusted_schema=OFF`, `query_only=ON`); `integrity_check` must say
+   `ok`; its `user_version` must not be newer than this app's ("Update Social Analyst on this computer
+   first.").
+3. Back up this computer's database to `backups/analyst-before-move-<time>.db`.
+4. In one transaction, for each table of this app's schema: delete its rows, then copy the rows of the
+   table with the same name in the copy (only real tables, only columns both have). Settings: only known
+   keys that pass validation, never `cloud.*` or `device.*`; `telegram.chat_id` is dropped (pair again);
+   `ai.ollama_url` is kept only when it points to this computer. Accounts: a platform keeps its status
+   only when this computer's keychain has its login, otherwise it becomes `needs_login`.
+   `general.welcome_done` becomes false.
+5. `home.json` names this computer; `device.away` is cleared; the sync state is reset
+   (`moved_from = {device_name, at}`); the first sync uploads this computer's files.
+
+No data copy yet (the old home never uploaded one): 409 "<A> has not uploaded its data yet. Open Social
+Analyst on <A> once, or move without data." Moving without data (`start_empty: true`) keeps this
+computer's database as it is.
+
+Moving back is the same: the other computer's data copy replaces this one. A computer that was the
+home before usually still has its logins in its keychain.
+
+### 25.6 Screens
+
+- Turning on cloud history asks for this computer's name under the notice. Settings > Cloud history
+  shows the name with Rename, and "This computer runs Social Analyst."
+- The sidebar of the home shows "Runs on this computer". An away computer shows a banner on every page:
+  "Social Analyst runs on <B> since <date>. This computer is paused." [Move here]. A computer that was
+  never the home: "Social Analyst runs on <A>." [Move it to this computer].
+- After a move, Welcome opens with "Moved from <A>. Your data is here. Connect your accounts and keys
+  on this computer (logins never go to Google Drive)."; its steps show what is still missing.
+- The web page footer shows "Runs on <name>" (the snapshot has `device_name`).
