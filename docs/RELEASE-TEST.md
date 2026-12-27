@@ -1,4 +1,4 @@
-# Release test checklist (M7.2, M7.4, M9.6, and M10.6)
+# Release test checklist (M7.2, M7.4, M9.6, M10.6, and M11.6)
 
 Run this for the first release, and again when the shell, the sidecar, or packaging changes.
 Tick each box in the pull request or the release notes.
@@ -74,3 +74,19 @@ Two computers (A and B), the same Google account, cloud history on A first.
 - [ ] The web page footer says "Runs on <B>"; approving there is applied by B.
 - [ ] A: Turn off does not sign B out (B's card still says "On").
 - [ ] Move back to A: A's data matches B's, A's Telegram pairing still works, B pauses.
+
+## M11.6 Claude plan through Claude Code
+
+On a computer with Claude Code installed and signed in (`claude` in a terminal), and no Claude API key.
+
+- [ ] Settings > AI shows "Claude plan" with "Claude Code found". Choose it, Save, Test: "Claude plan answered
+      with ... (no API cost: it uses your Claude plan)."
+- [ ] Choose Claude without a key: "Use my Claude plan instead" appears and switches to Claude plan.
+- [ ] Reports > Write a report works; Settings > AI > Cost this month shows the calls at US$0.
+- [ ] Ask AI answers a follow-up question that needs the earlier answer.
+- [ ] Use with Claude Code > Connect says "Connected". In a terminal, `claude mcp list` shows
+      `social-analyst` as connected.
+- [ ] In `claude`: "How did my channel do this week?" quotes numbers from the app. "Suggest a better title
+      for my weakest video" adds a proposal that shows as pending in Proposals; nothing changed on YouTube.
+- [ ] Asking for a change to a Whop clip is refused.
+- [ ] Quit Social Analyst: the terminal questions still work (data as of the last collect).

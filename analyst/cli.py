@@ -12,6 +12,7 @@
   campaign-add ...     Record a Whop campaign
   link-clip ...        Mark a clip as part of a Whop campaign
   sample               Create sample data in data/sample.db for testing
+  mcp                  Let Claude Code read the data (MCP over stdin/stdout; started by Claude Code)
 """
 
 from __future__ import annotations
@@ -137,12 +138,21 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("post_id")
     p.add_argument("campaign_id")
     sub.add_parser("sample")
+    sub.add_parser("mcp")
 
     args = ap.parse_args(argv)
-    logs.setup(to_file=args.cmd == "serve")
+    if args.cmd == "mcp":  # stdout is the MCP channel (hard rule 6): logs go to stderr and logs/mcp.log only
+        logs.setup(log_file=paths.logs_dir() / "mcp.log")
+    else:
+        logs.setup(to_file=args.cmd == "serve")
     if args.db:
         os.environ["ANALYST_DB"] = args.db
     db_path = str(paths.db_path())
+
+    if args.cmd == "mcp":
+        from analyst import mcp_server
+        mcp_server.run()
+        return
 
     if args.cmd == "youtube-login":
         from analyst.collectors import youtube

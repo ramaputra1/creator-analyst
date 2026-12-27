@@ -77,7 +77,7 @@ TYPES: dict[str, Any] = {
     "schedule.weekly": Weekly,
     "schedule.paused": bool,
     "schedule.collect_on_open": bool,
-    "ai.provider": Literal["anthropic", "openai", "gemini", "ollama"],
+    "ai.provider": Literal["anthropic", "claude_code", "openai", "gemini", "ollama"],
     "ai.model_report": NonEmpty,
     "ai.model_chat": NonEmpty,
     "ai.effort": NonEmpty,

@@ -1,4 +1,4 @@
-"""AI provider status, models, test, and usage (BLUEPRINT section 7)."""
+"""AI provider status, models, test, usage, and the Claude Code connection (BLUEPRINT sections 7 and 26)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import re
 
 from fastapi import APIRouter, HTTPException, Query
 
-from analyst import settings
+from analyst import mcp_link, settings
 from analyst.ai import pricing, registry
 from analyst.api.deps import Conn, auth
 
@@ -54,7 +54,8 @@ def test(c: Conn):
         raise HTTPException(502, str(e)) from None
     except Exception as e:  # noqa: BLE001 - SDK errors (bad key, unknown model) are shown to Rama
         raise HTTPException(502, f"{registry.LABELS.get(name, name)} error: {e}") from None
-    return {"ok": True, "message": f"{registry.LABELS[name]} answered with {res.model} (US${res.cost_usd:.4f})."}
+    cost = "no API cost: it uses your Claude plan" if name == "claude_code" else f"US${res.cost_usd:.4f}"
+    return {"ok": True, "message": f"{registry.LABELS[name]} answered with {res.model} ({cost})."}
 
 
 @router.get("/usage")
@@ -65,3 +66,17 @@ def usage(c: Conn, month: str | None = Query(None)):
     out = registry.usage_by_month(c, month)
     out["budget_usd"] = settings.get(c, "ai.monthly_budget_usd")
     return out
+
+
+@router.get("/claude-code")
+def claude_code(c: Conn):
+    """Whether Claude Code is installed, and the command that lets it read this app's data (MCP)."""
+    return mcp_link.status()
+
+
+@router.post("/claude-code/connect")
+def claude_code_connect(c: Conn):
+    try:
+        return mcp_link.connect()
+    except mcp_link.LinkError as e:
+        raise HTTPException(502, str(e)) from None

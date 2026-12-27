@@ -21,7 +21,7 @@ PRICES: dict[str, dict[str, float]] = {
 CHANGES: list[tuple[str, dt.date, dict[str, float]]] = [
     ("gemini-3.8-flash", dt.date(2027, 1, 1), {"input": 1.50, "output": 7.50}),
 ]
-FREE_PROVIDERS = {"ollama"}
+FREE_PROVIDERS = {"ollama", "claude_code"}  # claude_code: paid by Rama's Claude plan, not per token
 
 
 def price(provider: str, model: str, custom: dict | None = None, today: dt.date | None = None) -> dict | None:

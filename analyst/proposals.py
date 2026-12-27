@@ -1,7 +1,8 @@
 """Change proposals from the AI, and their execution and revert after Rama approves them.
 
 Hard rule 1: executors (`analyst/actions/`) are only called from `decide()` and `revert()` below.
-Hard rule 2: posts with a `campaign_id` are dropped in `generate()` and blocked again in `decide()`.
+Hard rule 2: posts with a `campaign_id` are dropped in `generate()`, refused in `suggest()`, and blocked
+again in `decide()`.
 """
 
 from __future__ import annotations
@@ -29,6 +30,8 @@ ACTION_NAMES = {"title": "set_title", "description": "set_description", "tags": 
 COOLDOWN_DAYS = 14
 EXPIRE_DAYS = 14
 RETRYABLE = {"failed", "reverted"}  # approve again: retry a failure, or apply a reverted change again
+SUGGEST_KINDS = ("title", "description", "tags", "note")  # what Claude Code in a terminal may suggest
+NOTE_MAX = 2000
 
 SCHEMA = {
     "type": "object",
@@ -174,26 +177,74 @@ def generate(conn: sqlite3.Connection, summary: dict, config: dict,
         if kind != "note":
             if not post:
                 continue  # made-up post_id, a campaign clip, or a post still being measured: drop it
-            if kind in ("title", "description", "tags"):
-                current = {"title": post["title"], "description": _first_paragraph(post["description"]),
-                           "tags": post["tags"]}[kind]
-                try:
-                    value = check_value(kind, value)
-                except ActionError:
-                    continue
-            elif kind == "playlist":
-                if value not in playlists:
-                    continue
-                target, value = value, f"Add to the playlist: {playlists[value]}"
+            try:
+                value, current, target = _prepare(kind, value, post, playlists)
+            except ActionError:
+                continue
         elif _campaign(conn, u["platform"], u["post_id"]):
             continue
-        cur = conn.execute(
-            "INSERT INTO proposals (created_at, platform, post_id, kind, current_value, proposed_value, reason, "
-            "target_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (_iso(now), u["platform"], u["post_id"] or None, kind, current, value, u["reason"], target))
-        ids.append(cur.lastrowid)
+        ids.append(_insert(conn, now, u["platform"], u["post_id"], kind, current, value, u["reason"], target))
     conn.commit()
     return ids, res.cost_usd
+
+
+def _prepare(kind: str, value: str, post: dict, playlists: dict) -> tuple[str, str | None, str | None]:
+    """(value, current value, target) for a change to `post`; raises ActionError when the value is not allowed."""
+    current = target = None
+    if kind in ("title", "description", "tags"):
+        current = {"title": post["title"], "description": _first_paragraph(post["description"]),
+                   "tags": post["tags"]}[kind]
+        value = check_value(kind, value)
+    elif kind == "playlist":
+        if value not in playlists:
+            raise ActionError("Unknown playlist.")
+        target, value = value, f"Add to the playlist: {playlists[value]}"
+    return value, current, target
+
+
+def _insert(conn: sqlite3.Connection, now: dt.datetime, platform: str, post_id: str | None, kind: str,
+            current: str | None, value: str, reason: str, target: str | None) -> int:
+    cur = conn.execute(
+        "INSERT INTO proposals (created_at, platform, post_id, kind, current_value, proposed_value, reason, "
+        "target_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (_iso(now), platform, post_id or None, kind, current, value, reason, target))
+    return cur.lastrowid
+
+
+def suggest(conn: sqlite3.Connection, platform: str, post_id: str | None, kind: str, new_value: str, reason: str,
+            now: dt.datetime | None = None) -> dict:
+    """A pending proposal from Claude Code in a terminal (BLUEPRINT section 26.3), with the same checks as
+    `generate()`. It changes nothing on an account: Rama approves or rejects it in the app (`decide()`)."""
+    now = _now(now)
+    value, reason = (new_value or "").strip(), (reason or "").strip()
+    if kind not in SUGGEST_KINDS:
+        raise ActionError(f"Only these kinds can be suggested: {', '.join(SUGGEST_KINDS)}.")
+    if not reason:
+        raise ActionError("Give a reason for the suggestion.")
+    row = conn.execute("SELECT platform, post_id, title, description, tags, campaign_id FROM posts "
+                       "WHERE platform=? AND post_id=?", (platform, post_id or "")).fetchone()
+    if (post_id or kind != "note") and not row:
+        raise ActionError("No post with this platform and post_id.")
+    if row and row["campaign_id"]:
+        raise ActionError("This post is a Whop campaign clip. It is never changed.")
+    if kind == "note":
+        if not value or len(value) > NOTE_MAX:
+            raise ActionError(f"A note needs 1-{NOTE_MAX:,} characters.")
+        current = target = None
+    else:
+        if platform not in EXECUTORS:
+            raise ActionError("Only YouTube videos can be changed for now; use kind 'note' for other posts.")
+        if _active_change(conn, platform, post_id, now):
+            raise ActionError(f"This video had a change in the last {COOLDOWN_DAYS} days; its effect is still "
+                              "being measured.")
+        if conn.execute("SELECT 1 FROM proposals WHERE platform=? AND post_id=? AND kind=? AND status='pending'",
+                        (platform, post_id, kind)).fetchone():
+            raise ActionError(f"A {kind} proposal for this video is already waiting. Approve, edit, or reject it "
+                              "in Social Analyst first.")
+        value, current, target = _prepare(kind, value, dict(row), {})
+    pid = _insert(conn, now, platform, post_id, kind, current, value, reason[:1000], target)
+    conn.commit()
+    return get(conn, pid)
 
 
 # ---- before approving -----------------------------------------------------------------------

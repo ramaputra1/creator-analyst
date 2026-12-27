@@ -1,4 +1,5 @@
-"""Run the built sidecar like the shell does: READY, /api/health, shutdown (BLUEPRINT section 16).
+"""Run the built sidecar like the shell does: READY, /api/health, shutdown (BLUEPRINT section 16). Then run
+it like Claude Code does: `mcp` mode, where stdout carries only MCP messages (BLUEPRINT section 26.2).
 
   python packaging/smoke_test.py [path/to/analyst-backend]
 Exits with code 1 on any failure.
@@ -22,6 +23,12 @@ from version import current as app_version
 
 READY_TIMEOUT = 90  # a one-file binary unpacks itself first
 EXIT_TIMEOUT = 10
+MCP_REQUESTS = [
+    {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+     "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "smoke", "version": "1"}}},
+    {"jsonrpc": "2.0", "method": "notifications/initialized"},
+    {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+]
 
 
 def fail(message: str, proc: subprocess.Popen | None = None) -> None:
@@ -78,7 +85,41 @@ def main() -> None:
         if len(lines) > 1:
             fail(f"unexpected stdout lines: {lines[1:]}")
         print(f"shutdown: exit code {proc.returncode}")
+        check_mcp(binary, env)
     print("SMOKE TEST PASSED")
+
+
+def check_mcp(binary: Path, env: dict) -> None:
+    """The data folder from the serve run above already has a database."""
+    proc = subprocess.Popen([str(binary), "mcp"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL, text=True)
+    lines: list[str] = []
+    reader = threading.Thread(target=lambda: lines.extend(iter(proc.stdout.readline, "")), daemon=True)
+    reader.start()
+    for request in MCP_REQUESTS:
+        proc.stdin.write(json.dumps(request) + "\n")
+    proc.stdin.flush()
+    started = time.monotonic()
+    while len(lines) < 2 and time.monotonic() - started < READY_TIMEOUT:
+        if proc.poll() is not None:
+            fail(f"mcp mode exited with code {proc.returncode}")
+        time.sleep(0.1)
+    proc.stdin.close()
+    try:
+        proc.wait(EXIT_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        fail(f"mcp mode did not exit within {EXIT_TIMEOUT}s after stdin closed", proc)
+    reader.join(2)
+    try:
+        replies = [json.loads(line) for line in lines]
+    except json.JSONDecodeError:
+        fail(f"mcp mode wrote something that is not an MCP message to stdout: {lines}")
+    if len(replies) != 2 or replies[0].get("id") != 1 or replies[1].get("id") != 2:
+        fail(f"unexpected mcp replies: {lines}")
+    tools = {t["name"] for t in replies[1]["result"]["tools"]}
+    if "summary" not in tools or "suggest_change" not in tools:
+        fail(f"mcp tools missing: {sorted(tools)}")
+    print(f"mcp: {len(tools)} tools, stdout clean")
 
 
 if __name__ == "__main__":

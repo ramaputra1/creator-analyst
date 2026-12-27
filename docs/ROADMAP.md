@@ -1,6 +1,6 @@
 # Social Analyst Roadmap
 
-Eleven stages. Each stage ends with a usable app, and from M3 on the app reads real channel data. Work
+Twelve stages. Each stage ends with a usable app, and from M3 on the app reads real channel data. Work
 through them in order. One stage = one branch = one pull request. The spec is in
 [BLUEPRINT.md](BLUEPRINT.md); ready-to-use prompts are in [PROMPTS.md](PROMPTS.md).
 
@@ -19,6 +19,7 @@ The day estimates below are rough estimates for part-time work with AI help.
 | M8 | Polish | Pick as needed | |
 | M9 | Cloud history + web page | A proposal approved on the web page is applied by the app | 4–6 days |
 | M10 | Move between computers | The app moves to a second computer with one confirmation and the first one stops | 3–4 days |
+| M11 | Claude plan through Claude Code | Reports run without an API key, and Claude Code in a terminal answers from the app's data | 2–3 days |
 
 ## How to work with the AI in your IDE
 
@@ -204,3 +205,19 @@ connect them once on each new computer.
 
 Done when: on a second computer, Move here brings the data over, the first computer pauses within 5
 minutes, and moving back works.
+
+## M11. Claude plan through Claude Code
+
+Use Rama's Claude plan without an API key: the app runs Rama's own Claude Code for its AI work, and Claude
+Code in a terminal reads the app's data over MCP and can suggest changes that wait for approval in the app
+(BLUEPRINT section 26).
+
+- [x] M11.1 Provider `claude_code` ("Claude plan"): `claude -p` with no tools, settings, hooks, or MCP; allowlisted environment; US$0 cost.
+- [x] M11.2 UI: Claude plan in Settings > AI and Welcome; "Use my Claude plan instead"; "Use with Claude Code" card with Connect and the command.
+- [x] M11.3 MCP server (`python -m analyst mcp`, official `mcp` SDK): read-only tools from `metrics.py`; `suggest_change` through `proposals.suggest()`; hard rule 6 for mcp mode.
+- [x] M11.4 Connect (`claude mcp add`), smoke test of the built sidecar in mcp mode.
+- [x] M11.5 Docs: BLUEPRINT section 26, AGENTS.md rule 6 and code map, SETUP-API, README, RELEASE-TEST.
+- [ ] M11.6 Manual test with the installed app (`docs/RELEASE-TEST.md`).
+
+Done when: with no API key, Test, a report, and Ask AI work through the Claude plan, and `claude` in a
+terminal answers from the app's numbers and adds a proposal that waits in Proposals.
