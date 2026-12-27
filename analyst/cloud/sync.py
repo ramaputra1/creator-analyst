@@ -1,4 +1,4 @@
-"""The cloud history job, sign-in, turn off, and delete (BLUEPRINT 24.3, 24.5, 24.6).
+"""The cloud history job, sign-in, turn off, and delete (BLUEPRINT 24.3, 24.5, 24.6, 25.2).
 
 Decisions from the web page reach an account only through proposals.decide() (AGENTS.md hard rule 1),
 so every safeguard there still applies. Time-dependent functions take `now` for the tests.
@@ -18,13 +18,15 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from analyst import notify, proposals, settings
 from analyst.actions.base import ActionError
-from analyst.cloud import export
+from analyst.cloud import export, home
 from analyst.cloud.drive import Drive, DriveError, DriveFull, File, Unauthorized
 from analyst.oauth import google_cloud
 
 log = logging.getLogger(__name__)
 
 INTERVAL_MINUTES = 5
+CONSENT_VERSION = 2  # 2 added the data copy (BLUEPRINT 24.2, 25.4)
+DATA_EVERY = dt.timedelta(hours=1)
 FULL_RETRY = dt.timedelta(hours=6)
 DECISION_PREFIX = "decision-"
 MAX_DECISIONS = 50
@@ -56,9 +58,19 @@ def value_hash(value: str | None) -> str:
     return hashlib.sha256((value or "").encode("utf-8")).hexdigest()
 
 
+def new_drive() -> Drive:
+    """The Drive client for the signed-in account. Tests replace this with a fake."""
+    return Drive(google_cloud.access_token)
+
+
+def consented(conn: sqlite3.Connection) -> bool:
+    """The user agreed to the current notice (24.2): an older agreement did not cover the data copy."""
+    return bool(settings.get(conn, "cloud.consent_at")) and settings.get(conn, "cloud.consent_version") >= CONSENT_VERSION
+
+
 def active(conn: sqlite3.Connection) -> bool:
     """Consent given, turned on, and signed in: only then is anything sent (hard rule 15)."""
-    return bool(settings.get(conn, "cloud.consent_at") and settings.get(conn, "cloud.enabled")
+    return bool(consented(conn) and settings.get(conn, "cloud.enabled")
                 and google_cloud.client() and google_cloud.signed_in())
 
 
@@ -66,25 +78,51 @@ def status(conn: sqlite3.Connection) -> dict:
     client = google_cloud.client()
     state = settings.get(conn, "cloud.state")
     enabled = settings.get(conn, "cloud.enabled")
+    away = home.away(conn)
+    name = settings.get(conn, "device.name")
     if not enabled:
         kind = "off"
     elif state.get("needs_login") or not google_cloud.signed_in():
         kind = "needs_login"
+    elif not consented(conn):
+        kind = "needs_consent"
+    elif away:
+        kind = "away"
+    elif not name:
+        kind = "needs_name"
     elif state.get("full_since"):
         kind = "full"
     elif state.get("last_error"):
         kind = "error"
     else:
         kind = "on"
+    if away:
+        role = "away"
+    elif enabled and consented(conn) and google_cloud.signed_in():
+        role = "home"
+    else:
+        role = "solo"
+    other = state.get("home") if away else None
     return {"available": client is not None, "consent_at": settings.get(conn, "cloud.consent_at"),
-            "enabled": enabled, "account": settings.get(conn, "cloud.account"), "status": kind,
-            "last_sync_at": state.get("last_sync_at"), "last_error": state.get("last_error"),
+            "consent_current": consented(conn), "enabled": enabled, "account": settings.get(conn, "cloud.account"),
+            "status": kind, "last_sync_at": state.get("last_sync_at"), "last_error": state.get("last_error"),
             "used_bytes": state.get("used_bytes"), "web_url": client.web_url if client else None,
-            "interval_minutes": INTERVAL_MINUTES}
+            "interval_minutes": INTERVAL_MINUTES,
+            "device": {"id": settings.get(conn, "device.id"), "name": name, "suggested_name": home.suggested_name()},
+            "role": role, "away": away, "home": other, "moved_from": state.get("moved_from")}
 
 
-def record_consent(conn: sqlite3.Connection, now: dt.datetime | None = None) -> None:
+def record_consent(conn: sqlite3.Connection, now: dt.datetime | None = None, device_name: str | None = None) -> None:
+    """The user pressed "Yes, use my Google Drive" under the current notice, with this computer's name."""
+    if device_name is not None:
+        settings.set(conn, "device.name", device_name.strip())
     settings.set(conn, "cloud.consent_at", _iso(now or dt.datetime.now(dt.UTC)))
+    settings.set(conn, "cloud.consent_version", CONSENT_VERSION)
+
+
+def rename(conn: sqlite3.Connection, name: str) -> None:
+    """Name or rename this computer. home.json follows at the next sync."""
+    settings.set(conn, "device.name", name.strip())
 
 
 def finish_sign_in(conn: sqlite3.Connection, state: str, code: str | None, error: str | None = None,
@@ -118,15 +156,40 @@ def sync(conn: sqlite3.Connection, drive: Drive | None = None, now: dt.datetime 
         _lock.release()
 
 
+def check_home(conn: sqlite3.Connection, drive: Drive | None = None, now: dt.datetime | None = None) -> str | None:
+    """Only read home.json and settle the role (BLUEPRINT 25.3). None when it could not be checked: the
+    last known role then stands."""
+    if not active(conn) or not _lock.acquire(blocking=False):
+        return None
+    own = drive is None
+    try:
+        drive = drive or new_drive()
+        state = settings.get(conn, "cloud.state")
+        role = home.check(conn, drive, drive.files(), state, now or dt.datetime.now(dt.UTC))
+        settings.set(conn, "cloud.state", state)
+        return role
+    except (DriveError, httpx.HTTPError, google_cloud.NeedsLogin, google_cloud.LoginError) as e:
+        log.info("Cloud history: could not check which computer is the home (%s).", e)
+        return None
+    finally:
+        if own and drive is not None:
+            drive.close()
+        _lock.release()
+
+
 def _sync(conn: sqlite3.Connection, drive: Drive | None, now: dt.datetime) -> str:
     state = settings.get(conn, "cloud.state")
     full = state.get("full_since")
     if full and now - dt.datetime.fromisoformat(full) < FULL_RETRY:
         return "paused: Google Drive is full"
     own = drive is None
-    drive = drive or Drive(google_cloud.access_token)
+    drive = drive or new_drive()
     try:
         files = drive.files()
+        role = home.check(conn, drive, files, state, now)
+        if role != "home":
+            state.update(last_error=None, needs_login=False)
+            return "paused: another computer is the home" if role == "away" else "waiting: name this computer"
         applied = _apply_decisions(conn, drive, files, state, now)
         uploaded, used = _upload(conn, drive, files, state, now)
         state.update(last_sync_at=_iso(now), last_error=None, full_since=None, needs_login=False, used_bytes=used)
@@ -223,9 +286,14 @@ def _upload(conn: sqlite3.Connection, drive: Drive, files: list[File], state: di
     for found in copies.values():
         found.sort(key=lambda f: f.modified, reverse=True)
     account = settings.get(conn, "cloud.account")
+    items = export.build(conn, account, state.get("decision_notes", {}), now, settings.get(conn, "device.name"))
+    last_action = conn.execute("SELECT COALESCE(MAX(id), 0) FROM action_log").fetchone()[0]
+    if _data_due(state, export.DATA_COPY in copies, last_action, now):
+        items.append(export.data_copy(conn))
+        state.update(data_checked_at=_iso(now), data_action_id=last_action)
     values: list[str] | None = None
     count = 0
-    for item in export.build(conn, account, state.get("decision_notes", {}), now):
+    for item in items:
         found = copies.get(item.name, [])
         if found and hashes.get(item.name) == item.digest:
             for old in found[1:]:  # left over from an interrupted run
@@ -244,10 +312,41 @@ def _upload(conn: sqlite3.Connection, drive: Drive, files: list[File], state: di
     return count, sum(found[0].size for found in copies.values() if found)
 
 
+def _data_due(state: dict, in_drive: bool, last_action: int, now: dt.datetime) -> bool:
+    """The data copy is built when Drive has none, after an account change, or once an hour (25.4)."""
+    checked = state.get("data_checked_at")
+    return (not in_drive or last_action > state.get("data_action_id", 0) or not checked
+            or now - dt.datetime.fromisoformat(checked) >= DATA_EVERY)
+
+
+# ---- move here (BLUEPRINT 25.5) -------------------------------------------------------
+def move_here(conn: sqlite3.Connection, start_empty: bool = False, drive: Drive | None = None,
+              now: dt.datetime | None = None) -> dict:
+    """Make this computer the home, then run the first sync. Raises restore.MoveError (nothing changed)."""
+    from analyst.cloud import restore
+
+    if not active(conn):
+        raise restore.MoveError("Turn on cloud history on this computer first.")
+    if not _lock.acquire(timeout=120):
+        raise restore.MoveError("Cloud history is busy. Try again in a minute.")
+    now = now or dt.datetime.now(dt.UTC)
+    own = drive is None
+    try:
+        drive = drive or new_drive()
+        result = restore.move(conn, drive, now, start_empty)
+        result["sync"] = _sync(conn, drive, now)
+        return result
+    finally:
+        if own and drive is not None:
+            drive.close()
+        _lock.release()
+
+
 # ---- turn off and delete -----------------------------------------------------------
 def turn_off(conn: sqlite3.Connection, transport: httpx.BaseTransport | None = None) -> None:
-    """Sign out and stop syncing. The files stay in Drive."""
-    google_cloud.sign_out(conn, transport)
+    """Sign out and stop syncing. The files stay in Drive. An away computer does not revoke: Google
+    revokes per project, which would also sign the home out (BLUEPRINT 25.2)."""
+    google_cloud.sign_out(conn, transport, revoke=home.away(conn) is None)
     settings.set(conn, "cloud.state", {})
     settings.set(conn, "cloud.account", None)
     log.info("Cloud history turned off.")
@@ -256,6 +355,9 @@ def turn_off(conn: sqlite3.Connection, transport: httpx.BaseTransport | None = N
 def delete_all(conn: sqlite3.Connection, drive: Drive | None = None,
                transport: httpx.BaseTransport | None = None) -> int:
     """Delete every file in the app folder, then turn off and forget the consent. Returns the count."""
+    if home.away(conn):
+        raise home.Paused("This computer is paused, so it cannot delete the cloud history of the computer "
+                          "that runs Social Analyst. Delete it there, or move Social Analyst here first.")
     if not google_cloud.signed_in():
         raise google_cloud.NeedsLogin("Sign in to Google again first (Turn on), then delete.")
     with _lock:

@@ -313,11 +313,13 @@ def decide(conn: sqlite3.Connection, pid: int, approve: bool, executor: Executor
 
     Raises ActionError (status unchanged) when the change cannot be applied yet."""
     from analyst import outcomes
+    from analyst.cloud import home
 
     now = _now(now)
     p = get(conn, pid)
     if not p:
         raise KeyError(pid)
+    home.ensure_here(conn, now)  # only the home computer changes accounts (BLUEPRINT 25.3)
     if p["status"] == "pending" and p["created_at"] < _iso(now - dt.timedelta(days=EXPIRE_DAYS)):
         expire(conn, now)
         return get(conn, pid)
@@ -371,10 +373,13 @@ def decide(conn: sqlite3.Connection, pid: int, approve: bool, executor: Executor
 def revert(conn: sqlite3.Connection, pid: int, executor: Executor | None = None, via: str = "web",
            now: dt.datetime | None = None) -> dict:
     """Undo an executed change with the before value from action_log. Raises ActionError when it cannot."""
+    from analyst.cloud import home
+
     now = _now(now)
     p = get(conn, pid)
     if not p:
         raise KeyError(pid)
+    home.ensure_here(conn, now)  # only the home computer changes accounts (BLUEPRINT 25.3)
     if not p["revertible"]:
         raise ActionError("Only an executed title, description, tags, thumbnail, or playlist change can be reverted.")
     action = conn.execute(

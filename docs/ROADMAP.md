@@ -1,6 +1,6 @@
 # Social Analyst Roadmap
 
-Ten stages. Each stage ends with a usable app, and from M3 on the app reads real channel data. Work
+Eleven stages. Each stage ends with a usable app, and from M3 on the app reads real channel data. Work
 through them in order. One stage = one branch = one pull request. The spec is in
 [BLUEPRINT.md](BLUEPRINT.md); ready-to-use prompts are in [PROMPTS.md](PROMPTS.md).
 
@@ -18,6 +18,7 @@ The day estimates below are rough estimates for part-time work with AI help.
 | M7 | Mac + Windows installers | Installers from a Release run on both OSes | 2 days |
 | M8 | Polish | Pick as needed | |
 | M9 | Cloud history + web page | A proposal approved on the web page is applied by the app | 4–6 days |
+| M10 | Move between computers | The app moves to a second computer with one confirmation and the first one stops | 3–4 days |
 
 ## How to work with the AI in your IDE
 
@@ -187,3 +188,19 @@ Each user's history goes to their own Google Drive app folder, after they agree 
 
 Done when: a proposal approved on the web page on a phone is applied by the app on the laptop, and the
 page shows the result.
+
+## M10. Move between computers
+
+One computer is the home; the app moves to another with one confirmation, the data follows through the
+Drive app folder, and the old computer stops by itself (BLUEPRINT section 25). Logins never go to Drive:
+connect them once on each new computer.
+
+- [x] M10.1 Docs: BLUEPRINT section 25, notice version 2 (24.2), AGENTS.md hard rule 15, this stage.
+- [x] M10.2 Engine: computer name and id, `home.json`, away pause for jobs, `decide()`/`revert()`, and the Telegram bot; notice version 2.
+- [x] M10.3 Data copy (`export.py`) with resumable upload; Move here (`restore.py`): read-only, known tables only, backup first.
+- [x] M10.4 UI: name under the notice, Move here, away banner, "Runs on this computer", Welcome after a move; web page footer.
+- [x] M10.5 Tests with two databases on one fake Drive, including a planted copy.
+- [ ] M10.6 Manual test: move from one computer to another and back (`docs/RELEASE-TEST.md`).
+
+Done when: on a second computer, Move here brings the data over, the first computer pauses within 5
+minutes, and moving back works.

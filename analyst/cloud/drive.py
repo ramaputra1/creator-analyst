@@ -17,8 +17,10 @@ import httpx
 API = "https://www.googleapis.com/drive/v3"
 UPLOAD = "https://www.googleapis.com/upload/drive/v3"
 FILE_FIELDS = "id,name,size,modifiedTime"
-MAX_UPLOAD = 5 * 1024 * 1024  # multipart upload limit
+MAX_UPLOAD = 5 * 1024 * 1024  # multipart upload limit; larger files use a resumable upload
+MAX_RESUMABLE = 100 * 1024 * 1024  # far above any real data copy (BLUEPRINT 25.4)
 TIMEOUT = 60.0
+UPLOAD_TIMEOUT = 600.0
 
 
 class DriveError(RuntimeError):
@@ -99,11 +101,13 @@ class Drive:
             params["pageToken"] = body["nextPageToken"]
 
     def create(self, name: str, data: bytes, mime: str) -> File:
-        """Create a file in the app folder with one multipart upload."""
-        if len(data) > MAX_UPLOAD:
-            raise DriveError(413, "tooLarge", f"{name} is larger than 5 MB and was not uploaded.")
-        boundary = pysecrets.token_hex(16)
+        """Create a file in the app folder: one multipart upload up to 5 MB, a resumable upload above."""
+        if len(data) > MAX_RESUMABLE:
+            raise DriveError(413, "tooLarge", f"{name} is larger than {MAX_RESUMABLE // 2**20} MB and was not uploaded.")
         meta = json.dumps({"name": name, "parents": ["appDataFolder"], "mimeType": mime}).encode()
+        if len(data) > MAX_UPLOAD:
+            return self._resumable(name, meta, data, mime)
+        boundary = pysecrets.token_hex(16)
         body = b"".join([
             f"--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n".encode(), meta,
             f"\r\n--{boundary}\r\nContent-Type: {mime}\r\n\r\n".encode(), data,
@@ -112,6 +116,24 @@ class Drive:
         res = self._request("POST", f"{UPLOAD}/files", params={"uploadType": "multipart", "fields": FILE_FIELDS},
                             content=body, headers={"Content-Type": f"multipart/related; boundary={boundary}"})
         return _file(res.json())
+
+    def _resumable(self, name: str, meta: bytes, data: bytes, mime: str) -> File:
+        """Start a resumable session, then send the whole file in one PUT to the session URI (Drive
+        "Perform a resumable upload"). A failed upload is simply tried again at the next sync."""
+        res = self._request("POST", f"{UPLOAD}/files", params={"uploadType": "resumable", "fields": FILE_FIELDS},
+                            content=meta, headers={"Content-Type": "application/json; charset=UTF-8",
+                                                   "X-Upload-Content-Type": mime,
+                                                   "X-Upload-Content-Length": str(len(data))})
+        session = res.headers.get("Location")
+        if not session or not session.startswith(UPLOAD):
+            raise DriveError(res.status_code, "noSession", "Google Drive did not start the upload.")
+        done = self._request("PUT", session, content=data, timeout=UPLOAD_TIMEOUT,
+                             headers={"Content-Type": mime})
+        body = done.json() if done.content else {}
+        if not body.get("id"):
+            raise DriveError(done.status_code, "noFile", "Google Drive did not confirm the upload.")
+        return File(body["id"], body.get("name") or name, int(body.get("size") or len(data)),
+                    body.get("modifiedTime", ""))
 
     def download(self, file_id: str) -> bytes:
         return self._request("GET", f"{API}/files/{file_id}", params={"alt": "media"}).content

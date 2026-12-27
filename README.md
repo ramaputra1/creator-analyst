@@ -126,9 +126,13 @@ For dev without the keychain, `ANALYST_SECRETS=env` reads `ANALYST_SECRET_<NAME>
 ## Cloud history (optional)
 
 Settings > Cloud history keeps a copy of your history in your own Google Drive (a hidden app folder,
-about 1–10 MB per year) after you agree to a notice. A web page then shows your dashboard, reports, and
+about 1–20 MB per year) after you agree to a notice. A web page then shows your dashboard, reports, and
 proposals on any device, and lets you approve or reject proposals; the app on your computer makes the
 change. No server and no cost. Maintainer setup: [docs/SETUP-API.md](docs/SETUP-API.md#cloud-history-google-drive-free-optional).
+
+**New computer?** Install the app there, turn on cloud history with the same Google account, and choose
+**Move here**. Your data comes along; the old computer pauses by itself. Logins and API keys never go to
+Google Drive, so you connect them once on the new computer.
 
 ## Whop campaigns
 

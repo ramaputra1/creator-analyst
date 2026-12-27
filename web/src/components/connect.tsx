@@ -1,9 +1,9 @@
 // Connection widgets shared by the Settings page and the Welcome wizard.
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import {
-  api, deleteSecret, fmtDateTime, putSecret, saveSettings,
+  api, ApiError, deleteSecret, fmtDateTime, putSecret, saveSettings,
   fmtDate, fmtInt, type AiProviderName, type AiProviders, type CloudStatus, type Connection, type Connections, type CsvPreview,
-  type SecretStatus,
+  type MoveResult, type SecretStatus,
 } from "../api";
 import { Badge, Button, Field, Guide, Note, Select, TextInput, useApi } from "./ui";
 
@@ -592,8 +592,15 @@ const CLOUD_STATUS: Record<CloudStatus["status"], { icon: string; text: string; 
   on: { icon: "✓", text: "On", tone: "executed" },
   off: { icon: "–", text: "Off", tone: "rejected" },
   needs_login: { icon: "!", text: "Sign-in needed", tone: "failed" },
+  needs_consent: { icon: "!", text: "Agree to the updated notice", tone: "failed" },
+  needs_name: { icon: "!", text: "Name this computer", tone: "failed" },
+  away: { icon: "‖", text: "Paused on this computer", tone: "rejected" },
   full: { icon: "!", text: "Paused: Drive full", tone: "failed" },
   error: { icon: "!", text: "Problem", tone: "failed" },
+};
+
+const PLATFORM_LABELS: Record<string, string> = {
+  youtube: "YouTube", instagram: "Instagram", facebook: "Facebook", tiktok: "TikTok", telegram: "Telegram",
 };
 
 function fmtBytes(n: number | null) {
@@ -603,25 +610,178 @@ function fmtBytes(n: number | null) {
 }
 
 /** The notice shown before anything goes to Google Drive (BLUEPRINT 24.2). Keep it in step with the BLUEPRINT. */
-export function CloudNotice({ onYes, onNo, busy }: { onYes: () => void; onNo: () => void; busy: boolean }) {
+function NameField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <Field label="Name this computer" hint="Shown on your other computers and on the web page, so you know where Social Analyst runs.">
+      <TextInput value={value} onChange={(v) => onChange(v.slice(0, 60))} placeholder="Studio Mac" />
+    </Field>
+  );
+}
+
+/** The notice of BLUEPRINT 24.2 (version 2) with this computer's name. */
+export function CloudNotice({ onYes, onNo, busy, name, onName }: {
+  onYes: () => void; onNo: () => void; busy: boolean; name: string; onName: (v: string) => void;
+}) {
   return (
     <div className="space-y-3 rounded-lg border border-[var(--series-1)]/30 bg-[var(--series-1)]/5 p-4 text-sm">
       <p className="font-semibold">Save your history to your Google Drive?</p>
       <ul className="list-disc space-y-1 pl-5">
         <li><span className="font-medium">What:</span> weekly reports, proposals and your decisions, the log of changes, outcomes,
-          Ask conversations, and your numbers for the dashboard (account totals, daily numbers, posts).</li>
+          Ask conversations, your numbers for the dashboard, and a full copy of the app's data (numbers, posts, comments,
+          settings) so you can move Social Analyst to another computer.</li>
         <li><span className="font-medium">Where:</span> a hidden folder in your own Google Drive that only Social Analyst can open.
           It counts toward your Drive storage.</li>
-        <li><span className="font-medium">Size:</span> about 1–10 MB per year (free Drive storage is 15 GB).</li>
+        <li><span className="font-medium">Size:</span> about 1–20 MB per year (free Drive storage is 15 GB).</li>
         <li><span className="font-medium">Never stored there:</span> passwords, API keys, account logins.</li>
-        <li><span className="font-medium">Why:</span> see your history and approve proposals from any device on the Social Analyst web page.</li>
+        <li><span className="font-medium">Why:</span> see your history and approve proposals from any device on the Social Analyst
+          web page, and move the app to another computer.</li>
         <li>If your Drive is full, syncing pauses and everything stays safe on this computer.</li>
         <li>Turn it off or delete everything there any time in Settings.</li>
       </ul>
+      <NameField value={name} onChange={onName} />
       <div className="flex flex-wrap gap-2">
-        <Button onClick={onYes} disabled={busy}>{busy ? "Opening Google…" : "Yes, use my Google Drive"}</Button>
+        <Button onClick={onYes} disabled={busy || !name.trim()}>{busy ? "Working…" : "Yes, use my Google Drive"}</Button>
         <Button variant="secondary" onClick={onNo} disabled={busy}>Not now</Button>
       </div>
+    </div>
+  );
+}
+
+/** Move Social Analyst to this computer (BLUEPRINT 25.5). Shown when another computer is the home. */
+export function MoveHere({ status, onDone }: { status: CloudStatus; onDone: (s: CloudStatus) => void }) {
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [noCopy, setNoCopy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ tone: "good" | "error"; text: string } | null>(null);
+  const other = status.away?.device_name ?? status.home?.device_name ?? "another computer";
+  const moved = status.away?.was_home;
+  const lastActive = status.home?.last_active;
+  const ready = status.enabled && status.status === "away";
+
+  async function move(startEmpty = false) {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await api<MoveResult>("/cloud/move", { method: "POST", json: { confirm: true, start_empty: startEmpty } });
+      onDone(r);
+      const again = r.reconnect.map((p) => PLATFORM_LABELS[p] ?? p);
+      setMsg({ tone: "good", text: `Social Analyst now runs on this computer.${again.length ? ` Connect again here: ${again.join(", ")}.` : ""} Opening the setup steps…` });
+      window.setTimeout(() => window.location.reload(), 2500);  // Welcome shows what to connect on this computer
+    } catch (e) {
+      const err = e as ApiError;
+      if (err.status === 409) setNoCopy(err.message);
+      else setMsg({ tone: "error", text: err.message });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-2 rounded-lg border border-[var(--series-1)]/30 bg-[var(--series-1)]/5 p-4 text-sm">
+      <p className="font-medium">
+        {moved ? `Social Analyst moved to ${other} on ${fmtDate(status.away!.since)}. This computer is paused.`
+          : `Social Analyst runs on ${other}. This computer is paused.`}
+      </p>
+      <p className="text-[var(--text-secondary)]">
+        Collecting, reports, Telegram, and changes to your accounts happen on {other} only, so the two computers never
+        do the same work.{lastActive ? ` Last active there: ${fmtDateTime(lastActive)}.` : ""}
+      </p>
+      {!ready ? (
+        <p className="text-[var(--text-secondary)]">To move it here, turn on cloud history in Settings &gt; Cloud history.</p>
+      ) : !confirm ? (
+        <Button onClick={() => setConfirm(true)}>{moved ? "Move here" : "Move it to this computer"}</Button>
+      ) : (
+        <div className="space-y-2">
+          <p>
+            <span className="font-medium">Move Social Analyst to this computer?</span> It stops on {other}. The data on this
+            computer is replaced by the copy from {other}; a backup of this computer's data is kept. Your logins never go to
+            Google Drive, so you connect your accounts and keys here once.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => void move()} disabled={busy}>{busy ? "Moving…" : "Move here"}</Button>
+            <Button variant="secondary" onClick={() => setConfirm(false)} disabled={busy}>Not now</Button>
+          </div>
+        </div>
+      )}
+      {noCopy && (
+        <div className="space-y-2">
+          <Note tone="error">{noCopy}</Note>
+          <Button variant="secondary" onClick={() => void move(true)} disabled={busy}>Move without data</Button>
+        </div>
+      )}
+      {msg && <Note tone={msg.tone}>{msg.text}</Note>}
+    </div>
+  );
+}
+
+function useCloudStatus(everyMs: number) {
+  const state = useApi<CloudStatus>("/cloud");
+  const { reload } = state;
+  useEffect(() => {
+    const t = window.setInterval(() => void reload(), everyMs);
+    return () => window.clearInterval(t);
+  }, [reload, everyMs]);
+  return state;
+}
+
+/** On every page of an away computer (BLUEPRINT 25.6). */
+export function HomeBanner() {
+  const { data, setData } = useCloudStatus(60_000);
+  if (!data || data.role !== "away") return null;
+  return <div className="mb-6"><MoveHere status={data} onDone={setData} /></div>;
+}
+
+/** Under the sidebar of the home computer. */
+export function HomeFooter() {
+  const { data } = useCloudStatus(60_000);
+  if (!data || data.role !== "home" || !data.device.name) return null;
+  return (
+    <p className="text-xs text-[var(--text-secondary)]" title="Other computers signed in to the same Google account stay paused.">
+      <span aria-hidden="true">●</span> Runs on this computer ({data.device.name})
+    </p>
+  );
+}
+
+function Rename({ current, onDone }: { current: string; onDone: (s: CloudStatus) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(current);
+  const [error, setError] = useState<string | null>(null);
+  async function save() {
+    try {
+      onDone(await api<CloudStatus>("/cloud/device", { method: "POST", json: { name: name.trim() } }));
+      setEditing(false);
+      setError(null);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  if (!editing) {
+    return <button className="text-sm text-[var(--text-secondary)] hover:underline" onClick={() => setEditing(true)}>Rename</button>;
+  }
+  return (
+    <div className="space-y-2">
+      <NameField value={name} onChange={setName} />
+      <div className="flex gap-2">
+        <Button onClick={() => void save()} disabled={!name.trim()}>Save name</Button>
+        <Button variant="secondary" onClick={() => setEditing(false)}>Cancel</Button>
+      </div>
+      {error && <Note tone="error">{error}</Note>}
+    </div>
+  );
+}
+
+function Unpause({ other, onDone }: { other: string; onDone: (s: CloudStatus) => void }) {
+  const [asking, setAsking] = useState(false);
+  if (!asking) {
+    return <button className="text-xs text-[var(--text-secondary)] hover:underline" onClick={() => setAsking(true)}>Unpause without moving…</button>;
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <span>Only do this if Social Analyst no longer runs on {other}. Cloud history turns off on this computer.</span>
+      <Button variant="danger" onClick={() => void api<CloudStatus>("/cloud/unpause", { method: "POST", json: { confirm: true } }).then(onDone)}>
+        Unpause this computer
+      </Button>
+      <Button variant="secondary" onClick={() => setAsking(false)}>Cancel</Button>
     </div>
   );
 }
@@ -631,10 +791,12 @@ export function CloudConnect({ onChange }: { onChange?: (s: CloudStatus) => void
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [name, setName] = useState("");
   const [msg, setMsg] = useState<{ tone: "good" | "error" | "info"; text: string } | null>(null);
   const poll = usePoll();
   useEffect(() => {
     if (data) onChange?.(data);
+    if (data && !name) setName(data.device.name ?? data.device.suggested_name);
   }, [data]); // eslint-disable-line react-hooks/exhaustive-deps -- onChange is a new function each render
 
   if (error) return <Note tone="error">{error}</Note>;
@@ -649,7 +811,9 @@ export function CloudConnect({ onChange }: { onChange?: (s: CloudStatus) => void
     setMsg(null);
     const before = data!.account;
     try {
-      const r = await api<{ auth_url: string; opened: boolean }>("/cloud/start", { method: "POST", json: { consent: true } });
+      const r = await api<{ auth_url: string; opened: boolean }>("/cloud/start", {
+        method: "POST", json: { consent: true, device_name: name.trim() },
+      });
       setAsking(false);
       setMsg({ tone: "info", text: r.opened
         ? "Your browser opened Google's sign-in page. Finish there, then come back here."
@@ -659,7 +823,9 @@ export function CloudConnect({ onChange }: { onChange?: (s: CloudStatus) => void
         const done = s.enabled && s.status !== "needs_login" && (s.account !== before || data!.status !== "on");
         if (done) {
           show(s);
-          setMsg({ tone: "good", text: `Cloud history is on${s.account ? ` for ${s.account}` : ""}. The first upload starts now.` });
+          setMsg(s.status === "away"
+            ? { tone: "info", text: `Signed in${s.account ? ` as ${s.account}` : ""}. Social Analyst already runs on another computer; you can move it here below.` }
+            : { tone: "good", text: `Cloud history is on${s.account ? ` for ${s.account}` : ""}. The first upload starts now.` });
           setBusy(false);
         }
         return done;
@@ -676,7 +842,7 @@ export function CloudConnect({ onChange }: { onChange?: (s: CloudStatus) => void
     try {
       const s = await api<CloudStatus & { detail?: string; deleted?: number }>(path, { method: "POST", json });
       show(s);
-      if (done) setMsg({ tone: s.status === "on" || s.status === "off" ? "good" : "error", text: done(s) });
+      if (done) setMsg({ tone: s.status === "on" || s.status === "off" || s.status === "away" ? "good" : "error", text: done(s) });
     } catch (e) {
       setMsg({ tone: "error", text: (e as Error).message });
     } finally {
@@ -686,6 +852,8 @@ export function CloudConnect({ onChange }: { onChange?: (s: CloudStatus) => void
   }
 
   const st = CLOUD_STATUS[data.status];
+  const away = data.role === "away";
+  const other = data.away?.device_name ?? "the other computer";
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -693,24 +861,53 @@ export function CloudConnect({ onChange }: { onChange?: (s: CloudStatus) => void
         {data.enabled && data.account && <span className="text-sm text-[var(--text-secondary)]">{data.account}</span>}
       </div>
       <p className="text-sm text-[var(--text-secondary)]">
-        Keep a copy of your history in your own Google Drive, and see it or approve proposals from your phone on the Social
-        Analyst web page. Changes to your accounts are still made only by this app, on this computer.
+        Keep a copy of your history in your own Google Drive, see it or approve proposals from your phone on the Social
+        Analyst web page, and move the app to another computer. Changes to your accounts are made only by the computer
+        that runs Social Analyst.
       </p>
+
+      {away && <MoveHere status={data} onDone={show} />}
+      {away && <Unpause other={other} onDone={show} />}
 
       {data.enabled ? (
         <>
-          <ul className="space-y-1 text-sm">
-            <li>Last sync: {data.last_sync_at ? fmtDateTime(data.last_sync_at) : "not yet"} (every {data.interval_minutes} minutes while the app runs)</li>
-            <li>Size in your Drive: {fmtBytes(data.used_bytes)}</li>
-          </ul>
+          {data.status === "needs_consent" && (
+            <CloudNotice busy={busy} name={name} onName={setName}
+              onNo={() => setMsg({ tone: "info", text: "Cloud history stays paused on this computer until you agree." })}
+              onYes={() => void act("/cloud/consent", { consent: true, device_name: name.trim() },
+                () => "Thanks. Cloud history continues with the updated notice.")} />
+          )}
+          {data.status === "needs_name" && (
+            <div className="space-y-2">
+              <NameField value={name} onChange={setName} />
+              <Button disabled={busy || !name.trim()}
+                onClick={() => void act("/cloud/device", { name: name.trim() }, () => "Saved. The next sync continues.")}>
+                Save name
+              </Button>
+            </div>
+          )}
+          {data.role === "home" && data.device.name && (
+            <div className="flex flex-wrap items-center gap-3 text-sm">
+              <span><span aria-hidden="true">●</span> This computer runs Social Analyst: <span className="font-medium">{data.device.name}</span></span>
+              <Rename current={data.device.name} onDone={show} />
+            </div>
+          )}
+          {!away && (
+            <ul className="space-y-1 text-sm">
+              <li>Last sync: {data.last_sync_at ? fmtDateTime(data.last_sync_at) : "not yet"} (every {data.interval_minutes} minutes while the app runs)</li>
+              <li>Size in your Drive: {fmtBytes(data.used_bytes)}</li>
+            </ul>
+          )}
           {data.last_error && data.status !== "on" && <Note tone="error">{data.last_error}</Note>}
           <div className="flex flex-wrap gap-2">
             {data.status === "needs_login"
               ? <Button onClick={start} disabled={busy}>Sign in again</Button>
-              : <Button variant="secondary" disabled={busy}
+              : !away && (
+                <Button variant="secondary" disabled={busy}
                   onClick={() => void act("/cloud/sync", undefined, (s) => s.status === "on" ? "Synced." : s.last_error ?? "Sync failed.")}>
                   {busy ? "Working…" : "Sync now"}
-                </Button>}
+                </Button>
+              )}
             {data.web_url && (
               <a href={data.web_url} target="_blank" rel="noreferrer"
                 className="rounded-lg border border-black/10 px-3.5 py-2 text-sm font-medium hover:bg-black/5 dark:border-white/15 dark:hover:bg-white/5">
@@ -718,10 +915,12 @@ export function CloudConnect({ onChange }: { onChange?: (s: CloudStatus) => void
               </a>
             )}
             <Button variant="secondary" disabled={busy}
-              onClick={() => void act("/cloud/off", undefined, () => "Cloud history is off. Your files stay in Google Drive until you delete them.")}>
+              onClick={() => void act("/cloud/off", undefined, () => away
+                ? `Cloud history is off on this computer. It stays paused while Social Analyst runs on ${other}.`
+                : "Cloud history is off. Your files stay in Google Drive until you delete them.")}>
               Turn off
             </Button>
-            {!confirmDelete && <Button variant="danger" disabled={busy} onClick={() => setConfirmDelete(true)}>Delete cloud history</Button>}
+            {!away && !confirmDelete && <Button variant="danger" disabled={busy} onClick={() => setConfirmDelete(true)}>Delete cloud history</Button>}
           </div>
           {confirmDelete && (
             <div className="flex flex-wrap items-center gap-2">
@@ -733,14 +932,14 @@ export function CloudConnect({ onChange }: { onChange?: (s: CloudStatus) => void
               <Button variant="secondary" onClick={() => setConfirmDelete(false)} disabled={busy}>Cancel</Button>
             </div>
           )}
-          {data.web_url && (
+          {data.web_url && !away && (
             <p className="text-xs text-[var(--text-secondary)]">
               On the web page, sign in with the same Google account. Approvals made there are applied here at the next sync.
             </p>
           )}
         </>
       ) : asking ? (
-        <CloudNotice busy={busy} onYes={start} onNo={() => setAsking(false)} />
+        <CloudNotice busy={busy} name={name} onName={setName} onYes={start} onNo={() => setAsking(false)} />
       ) : (
         <Button onClick={() => setAsking(true)} disabled={busy}>Turn on cloud history…</Button>
       )}

@@ -23,6 +23,7 @@ from analyst.oauth import google_cloud
 
 NOW = dt.datetime(2026, 12, 23, 9, 0, tzinfo=dt.UTC)
 EMAIL = "someone@example.com"
+DEVICE = "Test Mac"
 
 
 class FakeGoogle:
@@ -36,6 +37,8 @@ class FakeGoogle:
         self.granted = google_cloud.SCOPE
         self.revoked: list[str] = []
         self.token_requests: list[dict] = []
+        self.sessions: dict[str, dict] = {}  # resumable upload sessions
+        self.resumable = 0
         self._n = 0
         self._clock = 0
 
@@ -43,7 +46,8 @@ class FakeGoogle:
         self._n += 1
         self._clock += 1
         fid = f"f{self._n}"
-        self.files[fid] = {"name": name, "data": data, "modified": f"2026-12-23T09:00:{self._clock:02d}Z"}
+        when = dt.datetime(2026, 12, 23, 9, 0, tzinfo=dt.UTC) + dt.timedelta(seconds=self._clock)
+        self.files[fid] = {"name": name, "data": data, "modified": when.strftime("%Y-%m-%dT%H:%M:%SZ")}
         return fid
 
     def names(self) -> list[str]:
@@ -83,11 +87,23 @@ class FakeGoogle:
         if path == "/drive/v3/files" and request.method == "GET":
             assert url.params["spaces"] == "appDataFolder"
             return httpx.Response(200, json={"files": [self._meta(fid) for fid in self.files]})
+        if path == "/upload/drive/v3/files" and self.full:
+            return httpx.Response(403, json={"error": {"code": 403, "message": "quota", "errors": [
+                {"domain": "usageLimits", "reason": "storageQuotaExceeded", "message": "quota"}]}})
+        if path == "/upload/drive/v3/files" and request.method == "POST" and url.params["uploadType"] == "resumable":
+            meta = json.loads(request.content)
+            assert meta["parents"] == ["appDataFolder"]
+            assert int(request.headers["X-Upload-Content-Length"]) > 0
+            sid = f"s{len(self.sessions) + self.resumable}"
+            self.sessions[sid] = meta
+            self.resumable += 1
+            return httpx.Response(200, headers={
+                "Location": f"https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id={sid}"})
+        if path == "/upload/drive/v3/files" and request.method == "PUT":
+            meta = self.sessions.pop(url.params["upload_id"])
+            return httpx.Response(200, json=self._meta(self.add(meta["name"], request.content)))
         if path == "/upload/drive/v3/files" and request.method == "POST":
             assert url.params["uploadType"] == "multipart"
-            if self.full:
-                return httpx.Response(403, json={"error": {"code": 403, "message": "quota", "errors": [
-                    {"domain": "usageLimits", "reason": "storageQuotaExceeded", "message": "quota"}]}})
             boundary = request.headers["Content-Type"].split("boundary=")[1]
             parts = request.content.split(f"--{boundary}".encode())
             meta = json.loads(parts[1].split(b"\r\n\r\n", 1)[1].rstrip(b"\r\n"))
@@ -112,6 +128,7 @@ def google(monkeypatch):
     monkeypatch.setenv("ANALYST_CLOUD_CLIENT_ID", "test-client.apps.googleusercontent.com")
     monkeypatch.setenv("ANALYST_CLOUD_CLIENT_SECRET", "test-desktop-secret")
     monkeypatch.setenv("ANALYST_CLOUD_WEB_URL", "https://example.github.io/creator-analyst/")
+    monkeypatch.setattr(sync, "new_drive", lambda: Drive(lambda: "ya29.fake-access", httpx.MockTransport(fake)))
     return fake
 
 
@@ -128,7 +145,7 @@ def drive(fake: FakeGoogle) -> Drive:
 
 def turn_on(conn, fake: FakeGoogle):
     """Consent + sign-in through the real login code, against the fake Google."""
-    sync.record_consent(conn, NOW)
+    sync.record_consent(conn, NOW, device_name=DEVICE)
     url = google_cloud.start(51234)
     state = parse_qs(urlparse(url).query)["state"][0]
     return sync.finish_sign_in(conn, state, "auth-code", transport=httpx.MockTransport(fake))
@@ -242,9 +259,10 @@ def test_nothing_is_sent_without_consent(conn, google):
 def test_first_sync_uploads_snapshot_and_history_then_skips_unchanged(conn, google):
     turn_on(conn, google)
     assert sync.sync(conn, drive(google), NOW).endswith("file(s) uploaded")
-    assert google.names() == ["history-2026.json.gz", "snapshot.json.gz"]
+    assert google.names() == ["data.sqlite.gz", "history-2026.json.gz", "home.json", "snapshot.json.gz"]
     snap = google.read("snapshot.json.gz")
     assert snap["format"] == 1 and snap["account"] == EMAIL and snap["synced_at"] == "2026-12-23T09:00:00+00:00"
+    assert snap["device_name"] == DEVICE
     base = {"/summary", "/daily?days=90", "/posts", "/reports", "/proposals", "/outcomes", "/chat"}
     assert base <= set(snap["views"])
     assert all(k in base or (k.startswith("/proposals/") and k.endswith("/history")) for k in snap["views"])
@@ -266,8 +284,9 @@ def test_a_change_uploads_a_new_copy_and_deletes_the_old_one(conn, google):
     sync.sync(conn, drive(google), NOW)
     conn.execute("INSERT INTO reports (created_at, markdown) VALUES (?, 'New report')", (NOW.isoformat(),))
     conn.commit()
-    assert sync.sync(conn, drive(google), NOW).endswith("2 file(s) uploaded")
-    assert google.names() == ["history-2026.json.gz", "snapshot.json.gz"]  # one copy each, no revisions
+    assert sync.sync(conn, drive(google), NOW).endswith("2 file(s) uploaded")  # the data copy waits an hour
+    assert google.names() == ["data.sqlite.gz", "history-2026.json.gz", "home.json",
+                              "snapshot.json.gz"]  # one copy each, no revisions
     assert google.read("snapshot.json.gz")["views"]["/reports"][0]["markdown"] == "New report"
 
 
@@ -286,9 +305,11 @@ def test_export_never_contains_a_secret(conn, google):
         if name != "google_cloud_refresh_token":
             secrets.set_secret(name, f"SENTINEL-{name}-0123456789")
     sync.sync(conn, drive(google), NOW)
+    assert "data.sqlite.gz" in google.names()
     for f in google.files.values():
-        assert b"SENTINEL" not in gzip.decompress(f["data"])
-        assert b"fake-refresh" not in gzip.decompress(f["data"])
+        raw = gzip.decompress(f["data"]) if f["data"][:2] == b"\x1f\x8b" else f["data"]
+        assert b"SENTINEL" not in raw
+        assert b"fake-refresh" not in raw
     # a secret that ends up in stored text (here a report) stops every upload
     conn.execute("INSERT INTO reports (created_at, markdown) VALUES (?, ?)",
                  (NOW.isoformat(), "oops SENTINEL-telegram_bot_token-0123456789"))
@@ -422,7 +443,7 @@ def test_delete_cloud_history_removes_every_file_and_the_consent(conn, google):
     turn_on(conn, google)
     sync.sync(conn, drive(google), NOW)
     google.add("decision-1-x.json", b"{}")
-    assert sync.delete_all(conn, drive(google), httpx.MockTransport(google)) == 3
+    assert sync.delete_all(conn, drive(google), httpx.MockTransport(google)) == 5  # 4 files + 1 decision
     assert google.files == {} and google.revoked
     assert settings.get(conn, "cloud.consent_at") is None and not settings.get(conn, "cloud.enabled")
 
@@ -456,8 +477,12 @@ def test_api_start_needs_consent_and_a_client(client, monkeypatch):
     assert client.post("/api/cloud/start", json={"consent": True}).status_code == 400
     monkeypatch.setenv("ANALYST_CLOUD_CLIENT_ID", "x.apps.googleusercontent.com")
     r = client.post("/api/cloud/start", json={"consent": True})
+    assert r.status_code == 400 and "name" in r.json()["detail"]  # this computer needs a name (25.1)
+    assert client.post("/api/cloud/start", json={"consent": True, "device_name": "x" * 61}).status_code == 422
+    r = client.post("/api/cloud/start", json={"consent": True, "device_name": " Studio Mac "})
     assert r.status_code == 200 and r.json()["auth_url"].startswith(google_cloud.AUTH_URL) and opened
-    assert client.get("/api/cloud").json()["consent_at"]
+    status = client.get("/api/cloud").json()
+    assert status["consent_at"] and status["consent_current"] and status["device"]["name"] == "Studio Mac"
     assert client.post("/api/cloud/sync").status_code == 400  # not signed in yet
 
 
@@ -466,6 +491,8 @@ def test_cloud_settings_cannot_be_set_through_put_settings(client):
     assert r.status_code == 400 and "Cloud history" in r.json()["detail"]
     r = client.put("/api/settings", json={"cloud.consent_at": "2026-12-23T00:00:00+00:00"})
     assert r.status_code == 400
+    for key, value in (("device.name", "Other"), ("device.away", None), ("cloud.consent_version", 2)):
+        assert client.put("/api/settings", json={key: value}).status_code == 400, key
     assert client.get("/api/settings").json()["cloud.enabled"] is False
 
 
