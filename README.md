@@ -105,7 +105,7 @@ npm run tauri dev` runs the engine from source (see AGENTS.md).
 
 ## Keys and accounts
 
-On first start the app opens a Welcome wizard: the AI (Claude, OpenAI, Gemini, or local Ollama) and its key, your
+On first start the app opens a Welcome wizard: the AI (Claude, your Claude plan, OpenAI, Gemini, or local Ollama) and its key, your
 accounts (YouTube, Instagram, Facebook Page, TikTok), Telegram, cloud history, and a first data collection. Every step
 is optional. Everything can be changed later in **Settings**; how to get each key is in
 [docs/SETUP-API.md](docs/SETUP-API.md). Secrets live in the system keychain (macOS Keychain, Windows
@@ -122,6 +122,11 @@ python -m analyst secret-status                      # which secrets are set, ne
 
 For dev without the keychain, `ANALYST_SECRETS=env` reads `ANALYST_SECRET_<NAME>` variables instead
 (see `.env.example`). Settings from an old `config.yaml` are imported once into the database on first start.
+
+**Claude plan, no API key.** With Claude Pro or Max, install Claude Code, sign in once with `claude` in a
+terminal, and choose **Claude plan** in Settings > AI. **Use with Claude Code** there connects Claude Code to
+the app, so you can ask about your channels in a terminal; its suggestions wait in Proposals for your
+approval. See [docs/SETUP-API.md](docs/SETUP-API.md#your-claude-plan-no-api-key).
 
 ## Cloud history (optional)
 
@@ -165,7 +170,8 @@ analyst/
   actions/               executors that write to YouTube (only from an approved proposal)
   comments.py            AI reply drafts for viewer comments
   outcomes.py            did a change help? 7- and 14-day checks against similar videos
-  ai/                    AI layer: registry (budget, cost), pricing, Claude/OpenAI/Gemini/Ollama providers
+  ai/                    AI layer: registry (budget, cost), pricing, Claude/Claude plan/OpenAI/Gemini/Ollama providers
+  mcp_server.py          Claude Code reads the app over MCP (python -m analyst mcp)
   db.py                  SQLite schema + versioned migrations
   cli.py                 command line (serve, sample, youtube-login, secret-set, collect, report, ...)
 web/                     React UI (Vite + Tailwind + Recharts)

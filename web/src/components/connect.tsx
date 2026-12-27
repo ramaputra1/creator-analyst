@@ -314,7 +314,7 @@ export function AiQuickSetup({ secrets, onSaved }: { secrets: SecretStatus | nul
   if (!data) return null;
   return (
     <div className="space-y-4">
-      <div role="radiogroup" aria-label="AI provider" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <div role="radiogroup" aria-label="AI provider" className="grid grid-cols-2 gap-2 sm:grid-cols-5">
         {data.providers.map((p) => (
           <button key={p.name} role="radio" aria-checked={data.active === p.name} onClick={() => choose(p.name)}
             className={`rounded-lg border px-3 py-2 text-sm transition ${data.active === p.name
@@ -327,7 +327,13 @@ export function AiQuickSetup({ secrets, onSaved }: { secrets: SecretStatus | nul
       {active?.secret
         ? <SecretField key={active.secret} name={active.secret} label={`${active.label} API key`} status={secrets}
             onSaved={() => { onSaved(); void providers.reload(); }} hint="Set a small monthly spend limit on the provider's site too." />
-        : <Note>Ollama runs on this computer and needs no key. Pick its model later in Settings &gt; AI.</Note>}
+        : active?.name === "claude_code"
+          ? <Note tone={active.configured ? "info" : "error"}>
+              {active.configured
+                ? "Uses your Claude Pro or Max plan through Claude Code on this computer. No API key needed."
+                : "Claude Code is not installed on this computer. Install it from claude.com/product/claude-code and run `claude` once in a terminal to sign in."}
+            </Note>
+          : <Note>Ollama runs on this computer and needs no key. Pick its model later in Settings &gt; AI.</Note>}
     </div>
   );
 }

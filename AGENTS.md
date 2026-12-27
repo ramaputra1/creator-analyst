@@ -45,6 +45,7 @@ pip install -r requirements.txt -r requirements-dev.txt
 ruff check .
 python -m pytest -q
 python -m analyst sample                                 # sample data in data/sample.db
+python -m analyst --db data/sample.db mcp               # MCP server for Claude Code (stdin/stdout, BLUEPRINT 26.2)
 ANALYST_DEV=1 python -m analyst --db data/sample.db serve                 # http://127.0.0.1:8000, no launch link
 python -m analyst --db data/sample.db serve --port 0 --stdin-watch        # as the Tauri shell runs it
 # Windows PowerShell: $env:ANALYST_DEV="1"; python -m analyst --db data/sample.db serve
@@ -75,6 +76,7 @@ cd desktop/src-tauri && cargo clippy --all-targets -- -D warnings && cargo test
 4. Numbers are computed by `analyst/metrics.py`. The AI only receives the results and is never asked to compute.
 5. The engine only binds to `127.0.0.1`. Never loosen the Host, Origin, or cookie checks.
 6. Engine stdout is only for `ANALYST_READY` and `ANALYST_CMD` lines. Logs go to stderr and a file.
+   In `mcp` mode (BLUEPRINT section 26.2) stdout carries only MCP messages.
 7. Every AI call goes through `analyst/ai/registry.py` so cost is recorded and the budget is checked.
 8. Tests never call the network. Use fixtures, `FakeProvider`, and the `memory` secrets backend.
 9. Never disable, skip, or weaken tests to make them pass.
@@ -128,7 +130,8 @@ cd desktop/src-tauri && cargo clippy --all-targets -- -D warnings && cargo test
 | `analyst/actions/` | Executors that write to a platform: `base.py` (`ApplyResult`, `Executor`, `ActionError`), `youtube.py` (title, description, tags, thumbnail, comment reply, playlist; revert) |
 | `analyst/imports.py` | TikTok CSV import: preview, column mapping, save |
 | `analyst/metrics.py` | Every number for reports and the UI |
-| `analyst/ai/` | `registry.py` (the only way to call an AI: budget, JSON check, `ai_usage`), `pricing.py`, `base.py`, one `*_provider.py` per provider |
+| `analyst/ai/` | `registry.py` (the only way to call an AI: budget, JSON check, `ai_usage`), `pricing.py`, `base.py`, one `*_provider.py` per provider (`claude_code_provider.py`: the user's own Claude Code, `claude -p`, no tools) |
+| `analyst/mcp_server.py`, `mcp_link.py` | Claude Code reads the app over MCP (read-only tools, `suggest_change` adds a pending proposal); Connect runs `claude mcp add` |
 | `analyst/report.py`, `chat.py` | Report and Q&A prompts |
 | `analyst/cloud/` | Cloud history (BLUEPRINT 24, 25): `drive.py` (Drive REST in the app folder, resumable upload), `export.py` (snapshot, history, and data copy; fixed list, secret check), `sync.py` (sync, decisions from the web, Drive full, turn off, delete), `home.py` (which computer is the home, away pause), `restore.py` (Move here: read-only copy, known tables only) |
 | `analyst/proposals.py` | Proposal prompt, `decide()`, `revert()`, `edit()`, `expire()`, thumbnail upload, safeguards, `action_log` |

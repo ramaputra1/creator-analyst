@@ -2,8 +2,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import {
   api, fmtCost, fmtDateTime, fmtUsd, PLATFORM_LABEL, saveSettings,
-  type AccountProfile, type AiModel, type AiProviderName, type AiProviders, type AiUsage, type SecretStatus,
-  type SettingsValues, type Status,
+  type AccountProfile, type AiModel, type AiProviderName, type AiProviders, type AiUsage, type ClaudeCodeLink,
+  type SecretStatus, type SettingsValues, type Status,
 } from "../api";
 import {
   CloudConnect, FacebookConnect, InstagramConnect, SecretField, TelegramConnect, TikTokConnect, TikTokCsvImport, useConnections,
@@ -77,15 +77,19 @@ const num = (v: string) => (v.trim() === "" ? NaN : Number(v));
 // ---- sections ------------------------------------------------------------
 const PROVIDER_HINT: Record<AiProviderName, string> = {
   anthropic: "Claude API key from platform.claude.com > API keys. Leave it empty if you signed in with `ant auth login`.",
+  claude_code: "Uses your Claude Pro or Max plan through Claude Code on this computer. No API key: it shares your plan's usage limits with your other Claude use.",
   openai: "OpenAI API key from the OpenAI platform dashboard.",
   gemini: "Gemini API key from Google AI Studio. Read the free tier's data-use terms before using it.",
   ollama: "Free and local: install Ollama from ollama.com, then run `ollama pull <model>`. Needs 16 GB of RAM or more.",
 };
 const PURPOSE: Record<string, string> = { report: "Reports", proposals: "Proposals", chat: "Ask AI", comment: "Comments", test: "Tests" };
 
-function ModelField({ label, value, onChange, models }: { label: string; value: string; onChange: (v: string) => void; models: AiModel[] }) {
+function ModelField({ label, value, onChange, models, plan }: {
+  label: string; value: string; onChange: (v: string) => void; models: AiModel[]; plan: boolean;
+}) {
   const known = models.find((m) => m.id === value);
   const hint = !value ? "Choose or type a model name."
+    : plan ? "default, opus, sonnet, or haiku. No API cost: it uses your Claude plan."
     : known?.price ? `US$${known.price.input} input / US$${known.price.output} output per 1M tokens.`
     : "Price not set: its cost is recorded as US$0.";
   return (
@@ -106,6 +110,7 @@ function AiSection({ settings, secrets, onSaved, reloadSecrets }: {
   const models = useApi<AiModel[]>(`/ai/models?provider=${provider}`);
   const [test, setTest] = useState<{ tone: "good" | "error" | "info"; text: string } | null>(null);
   const info = providers.data?.providers.find((p) => p.name === provider);
+  const plan = providers.data?.providers.find((p) => p.name === "claude_code");
 
   function choose(name: AiProviderName) {
     const p = providers.data?.providers.find((x) => x.name === name);
@@ -152,13 +157,24 @@ function AiSection({ settings, secrets, onSaved, reloadSecrets }: {
                     ? "border-[var(--series-1)] bg-[var(--series-1)]/5 font-medium" : "border-black/10 hover:bg-black/5 dark:border-white/15 dark:hover:bg-white/5"}`}>
                   {p.label}
                   <span className="block text-xs font-normal text-[var(--text-secondary)]">
-                    {p.name === "ollama" ? "No key needed" : p.configured ? "✓ Key saved" : "– No key yet"}
+                    {p.name === "ollama" ? "No key needed"
+                      : p.name === "claude_code" ? (p.configured ? "✓ Claude Code found" : "– Claude Code not found")
+                      : p.configured ? "✓ Key saved" : "– No key yet"}
                   </span>
                 </button>
               ))}
             </div>
             <p className="text-xs text-[var(--text-secondary)]">{PROVIDER_HINT[provider]}</p>
             {info?.secret && <SecretField key={info.secret} name={info.secret} label={`${info.label} API key`} status={secrets} onSaved={refresh} />}
+            {provider === "anthropic" && info && !info.configured && plan?.configured && (
+              <div className="flex flex-wrap items-center gap-3">
+                <Button variant="secondary" onClick={() => choose("claude_code")}>Use my Claude plan instead</Button>
+                <span className="text-xs text-[var(--text-secondary)]">No API key needed. Save afterwards.</span>
+              </div>
+            )}
+            {provider === "claude_code" && info && !info.configured && (
+              <Note>Claude Code is not installed on this computer. Install it from claude.com/product/claude-code, run <code>claude</code> once in a terminal to sign in, then press Test.</Note>
+            )}
             {provider === "ollama" && (
               <Field label="Ollama address" hint="Only this computer is supported for now.">
                 <TextInput value={d.draft["ai.ollama_url"]} onChange={(v) => d.set("ai.ollama_url", v)} />
@@ -170,9 +186,9 @@ function AiSection({ settings, secrets, onSaved, reloadSecrets }: {
           <div className="space-y-4">
             <datalist id="ai-models">{(models.data ?? []).map((m) => <option key={m.id} value={m.id} />)}</datalist>
             <ModelField label="Model for reports and proposals" value={d.draft["ai.model_report"]} models={models.data ?? []}
-              onChange={(v) => d.set("ai.model_report", v)} />
+              onChange={(v) => d.set("ai.model_report", v)} plan={provider === "claude_code"} />
             <ModelField label="Model for Ask AI" value={d.draft["ai.model_chat"]} models={models.data ?? []}
-              onChange={(v) => d.set("ai.model_chat", v)} />
+              onChange={(v) => d.set("ai.model_chat", v)} plan={provider === "claude_code"} />
             <Field label="Effort" hint="Higher effort writes better reports and costs more. Ollama ignores it.">
               <Select value={d.draft["ai.effort"]} onChange={(v) => d.set("ai.effort", v)} options={EFFORTS} />
             </Field>
@@ -188,6 +204,7 @@ function AiSection({ settings, secrets, onSaved, reloadSecrets }: {
             {test && <Note tone={test.tone}>{test.text}</Note>}
           </div>
         </Card>
+        <ClaudeCodeCard />
       </div>
       <Card title="Cost this month" action={<button className="text-xs text-[var(--text-secondary)] hover:underline" onClick={() => void usage.reload()}>Reload</button>}>
         {!u ? <Loading /> : (
@@ -214,6 +231,61 @@ function AiSection({ settings, secrets, onSaved, reloadSecrets }: {
         )}
       </Card>
     </div>
+  );
+}
+
+// Claude Code in a terminal reads this app through MCP (BLUEPRINT section 26.4).
+function ClaudeCodeCard() {
+  const link = useApi<ClaudeCodeLink>("/ai/claude-code");
+  const [msg, setMsg] = useState<{ tone: "good" | "error" | "info"; text: string } | null>(null);
+  const [copied, setCopied] = useState(false);
+  const l = link.data;
+
+  async function connect() {
+    setMsg({ tone: "info", text: "Connecting…" });
+    try {
+      const r = await api<{ message: string }>("/ai/claude-code/connect", { method: "POST" });
+      setMsg({ tone: "good", text: r.message });
+    } catch (e) {
+      setMsg({ tone: "error", text: (e as Error).message });
+    }
+  }
+  async function copy() {
+    if (!l) return;
+    try {
+      await navigator.clipboard.writeText(l.command);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setMsg({ tone: "error", text: "Copying is not allowed here. Select the command and copy it by hand." });
+    }
+  }
+  return (
+    <Card title="Use with Claude Code">
+      {!l ? <Loading /> : (
+        <div className="space-y-3 text-sm">
+          <p className="text-[var(--text-secondary)]">
+            Ask Claude Code in a terminal about your channels, with your Claude plan. It reads this app's numbers and
+            reports, and can suggest changes. A suggestion waits in Proposals until you approve it here.
+          </p>
+          {!l.found && (
+            <Note>Claude Code is not installed on this computer. Install it from claude.com/product/claude-code and run <code>claude</code> once in a terminal to sign in.</Note>
+          )}
+          <div className="flex flex-wrap items-center gap-3">
+            <Button onClick={connect} disabled={!l.found}>Connect Claude Code</Button>
+            <span className="text-xs text-[var(--text-secondary)]">Then run <code>claude</code> in a terminal and ask: "How did my channel do this week?"</span>
+          </div>
+          {msg && <Note tone={msg.tone}>{msg.text}</Note>}
+          <div>
+            <div className="mb-1 flex items-center justify-between text-xs text-[var(--text-secondary)]">
+              <span>Or run this once in a terminal:</span>
+              <button className="hover:underline" onClick={copy}>{copied ? "Copied" : "Copy"}</button>
+            </div>
+            <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-lg bg-black/5 p-3 font-mono text-xs dark:bg-white/5">{l.command}</pre>
+          </div>
+        </div>
+      )}
+    </Card>
   );
 }
 

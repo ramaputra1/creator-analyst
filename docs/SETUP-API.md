@@ -21,6 +21,37 @@ without asking, which sends your conversation to the Claude Console organization
 Default model: `claude-opus-5-5` (US$4 input / US$20 output per 1 million tokens). Budget option:
 `claude-haiku-5-5` (US$0.10 / US$0.50).
 
+### Your Claude plan (no API key)
+
+With a Claude Pro or Max plan you can skip the API key. The app then uses Claude Code, Anthropic's own
+program, which you install and sign in to yourself. The app never sees your Claude login.
+
+1. Install Claude Code from claude.com/product/claude-code.
+2. Open a terminal, run `claude`, and sign in with your Claude account. Close it with `/exit`.
+3. In the app: Settings > AI > **Claude plan** > Save > **Test**.
+
+It uses your plan's usage limits, shared with your other Claude use. A weekly report takes a few minutes.
+
+**Ask Claude Code in a terminal.** Settings > AI > **Use with Claude Code** > **Connect** (or run the command
+shown there). Then run `claude` in a terminal and ask, for example, "How did my channel do this week?" or
+"Suggest a better title for my weakest video". A suggestion waits in **Proposals** until you approve it.
+
+**Claude Desktop** (the chat app) can use the same data. In Claude Desktop: Settings > Developer > Edit
+Config, then add this to `claude_desktop_config.json` and restart Claude Desktop. Take the two paths from
+the command in Settings > AI > Use with Claude Code (after `ANALYST_DATA_DIR=` and after `--`):
+
+```json
+{
+  "mcpServers": {
+    "social-analyst": {
+      "command": "/Applications/Social Analyst.app/Contents/MacOS/analyst-backend",
+      "args": ["mcp"],
+      "env": {"ANALYST_DATA_DIR": "/Users/<you>/Library/Application Support/com.rama.socialanalyst"}
+    }
+  }
+}
+```
+
 ### OpenAI, Gemini, Ollama
 
 - OpenAI: create an API key in the OpenAI platform dashboard and paste it into Settings > AI.

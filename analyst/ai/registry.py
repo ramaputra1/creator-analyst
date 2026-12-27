@@ -16,11 +16,13 @@ __all__ = ["AIError", "AIResult", "BudgetExceeded", "complete"]
 
 log = logging.getLogger(__name__)
 
-PROVIDERS = ("anthropic", "openai", "gemini", "ollama")
-LABELS = {"anthropic": "Claude", "openai": "OpenAI", "gemini": "Gemini", "ollama": "Ollama"}
+PROVIDERS = ("anthropic", "claude_code", "openai", "gemini", "ollama")
+LABELS = {"anthropic": "Claude", "claude_code": "Claude plan", "openai": "OpenAI", "gemini": "Gemini",
+          "ollama": "Ollama"}
 # Suggested models when Rama switches provider (report model, chat model).
 DEFAULT_MODELS = {
     "anthropic": ("claude-opus-5-5", "claude-opus-5-5"),
+    "claude_code": ("default", "default"),  # the plan's own default model
     "openai": ("gpt-6.2-sol", "gpt-6.2-sol"),
     "gemini": ("gemini-3.8-flash", "gemini-3.8-flash"),
     "ollama": ("", ""),
@@ -54,6 +56,9 @@ def make(name: str, conn: sqlite3.Connection | None = None) -> AIProvider:
     if name == "anthropic":
         from analyst.ai.anthropic_provider import AnthropicProvider
         return AnthropicProvider()
+    if name == "claude_code":
+        from analyst.ai.claude_code_provider import ClaudeCodeProvider
+        return ClaudeCodeProvider()
     if name == "openai":
         from analyst.ai.openai_provider import OpenAIProvider
         return OpenAIProvider()
@@ -68,12 +73,15 @@ def make(name: str, conn: sqlite3.Connection | None = None) -> AIProvider:
 
 
 def configured(name: str) -> bool:
-    """True when the provider has what it needs to try a call (a key, or nothing for Ollama)."""
+    """True when the provider has what it needs to try a call (a key, Claude Code, or nothing for Ollama)."""
     if OVERRIDE is not None:
         return True
     if name == "anthropic":
         from analyst.ai import anthropic_provider
         return anthropic_provider.configured()
+    if name == "claude_code":
+        from analyst.ai import claude_code_provider
+        return claude_code_provider.configured()
     if name == "openai":
         from analyst.ai import openai_provider
         return openai_provider.configured()
@@ -89,7 +97,13 @@ def available(conn: sqlite3.Connection) -> bool:
 
 def not_ready_message(conn: sqlite3.Connection) -> str:
     name = provider_name(conn)
-    return f"No {LABELS.get(name, name)} API key is set. Add it in Settings > AI."
+    if name == "claude_code":
+        from analyst.ai import claude_code_provider
+        return claude_code_provider.INSTALL
+    msg = f"No {LABELS.get(name, name)} API key is set. Add it in Settings > AI."
+    if name == "anthropic":
+        msg += " Or choose Claude plan there to use your Claude Pro or Max plan through Claude Code."
+    return msg
 
 
 # ---- cost ------------------------------------------------------------------

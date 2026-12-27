@@ -247,7 +247,9 @@ export type SettingsValues = {
   "telegram.chat_id": string | null;
 };
 
-export type AiProviderName = "anthropic" | "openai" | "gemini" | "ollama";
+export type AiProviderName = "anthropic" | "claude_code" | "openai" | "gemini" | "ollama";
+// Claude Code on this computer: the command that lets it read this app (BLUEPRINT section 26.4).
+export type ClaudeCodeLink = { found: boolean; name: string; command: string };
 export type AiProviders = {
   active: AiProviderName;
   providers: { name: AiProviderName; label: string; configured: boolean; secret: string | null; default_models: [string, string] }[];
