@@ -10,6 +10,7 @@ import {
   YouTubeConnect,
 } from "../components/connect";
 import { Button, Card, ErrorNote, Field, Loading, Note, PageHeader, Select, TextInput, Toggle, useApi } from "../components/ui";
+import { PlatformIcon } from "../components/icons";
 
 const SECTIONS = [
   { id: "ai", label: "AI" },
@@ -319,11 +320,11 @@ function AccountsSection({ secrets, reloadSecrets }: { secrets: SecretStatus | n
   };
   return (
     <div className="grid gap-5 lg:grid-cols-2">
-      <Card title="YouTube"><YouTubeConnect conn={data.youtube} onChange={reload} /></Card>
-      <Card title="Instagram"><InstagramConnect conn={data.instagram} secrets={secrets} onChange={onChange} /></Card>
-      <Card title="Facebook Page"><FacebookConnect conn={data.facebook} secrets={secrets} onChange={onChange} /></Card>
-      <Card title="TikTok"><TikTokConnect conn={data.tiktok} secrets={secrets} onChange={onChange} /></Card>
-      <Card title="TikTok CSV import" className="lg:col-span-2"><TikTokCsvImport /></Card>
+      <Card title="YouTube" icon={<PlatformIcon platform="youtube" />}><YouTubeConnect conn={data.youtube} onChange={reload} /></Card>
+      <Card title="Instagram" icon={<PlatformIcon platform="instagram" />}><InstagramConnect conn={data.instagram} secrets={secrets} onChange={onChange} /></Card>
+      <Card title="Facebook Page" icon={<PlatformIcon platform="facebook" />}><FacebookConnect conn={data.facebook} secrets={secrets} onChange={onChange} /></Card>
+      <Card title="TikTok" icon={<PlatformIcon platform="tiktok" />}><TikTokConnect conn={data.tiktok} secrets={secrets} onChange={onChange} /></Card>
+      <Card title="TikTok CSV import" icon={<PlatformIcon platform="tiktok" />} className="lg:col-span-2"><TikTokCsvImport /></Card>
     </div>
   );
 }
@@ -338,7 +339,7 @@ function TelegramSection({ secrets, reloadSecrets }: { secrets: SecretStatus | n
   };
   return (
     <div className="grid gap-5 lg:grid-cols-2">
-      <Card title="Telegram bot"><TelegramConnect conn={data.telegram} secrets={secrets} onChange={onChange} /></Card>
+      <Card title="Telegram bot" icon={<PlatformIcon platform="telegram" />}><TelegramConnect conn={data.telegram} secrets={secrets} onChange={onChange} /></Card>
       <Card title="Commands">
         <ul className="space-y-1 text-sm text-[var(--text-secondary)]">
           <li><code>/summary</code> numbers for the last 7 days</li>

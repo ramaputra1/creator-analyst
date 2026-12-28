@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { api, fmtInt, fmtUsd, PLATFORM_LABEL, type Campaign, type Post, type Summary } from "../api";
-import { Button, Card, Empty, ErrorNote, Loading, PageHeader, StatTile, useApi } from "../components/ui";
+import { PlatformName } from "../components/icons";
+import { Button, Card, Empty, ErrorNote, ExternalLink, Loading, PageHeader, StatTile, useApi } from "../components/ui";
 
 const input = "w-full rounded-lg border border-black/10 bg-transparent px-3 py-2 text-sm outline-none focus:border-[var(--series-1)] dark:border-white/15";
 
@@ -78,8 +79,8 @@ export default function WhopPage() {
               <tbody className="divide-y divide-black/5 dark:divide-white/5">
                 {s.whop.map((w) => (
                   <tr key={w.url}>
-                    <td className="py-2"><a href={w.url} target="_blank" rel="noreferrer" className="font-medium hover:underline">{w.clip}</a>
-                      <span className="block text-xs text-[var(--text-secondary)]">{PLATFORM_LABEL[w.platform] ?? w.platform}</span></td>
+                    <td className="py-2"><ExternalLink href={w.url} className="font-medium hover:underline">{w.clip}</ExternalLink>
+                      <span className="block text-xs text-[var(--text-secondary)]"><PlatformName platform={w.platform} /></span></td>
                     <td className="py-2">{w.campaign}</td>
                     <td className="py-2 text-right tabular-nums">{fmtInt(w.views)}</td>
                     <td className="py-2 text-right tabular-nums">{fmtUsd(w.rate_per_1000_usd)}</td>

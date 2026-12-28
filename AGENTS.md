@@ -141,7 +141,7 @@ cd desktop/src-tauri && cargo clippy --all-targets -- -D warnings && cargo test
 | `analyst/notify.py`, `telegram_bot.py` | Telegram |
 | `analyst/api/` | `create_app()` + lifespan + SPA (`app.py`), `deps.py`, one router per area (`settings.py`, `connections.py`, `oauth.py`, ...) |
 | `analyst/cli.py`, `__main__.py` | `python -m analyst serve`, `collect`, `report`, `sample`, `secret-set`, and more |
-| `web/src/` | React UI: `App.tsx` (Welcome on first run), `api.ts`, `pages/*`, `components/*` (`connect.tsx`: account, Telegram, and cloud history widgets), `cloud/` (web page mode: Google sign-in, Drive reads, decisions) |
+| `web/src/` | React UI: `App.tsx` (Welcome on first run), `api.ts`, `pages/*`, `components/*` (`connect.tsx`: account, Telegram, and cloud history widgets; `icons.tsx`: platform logos and section icons), `guides/` (setup guide pages with drawn screens, BLUEPRINT 12.2), `cloud/` (web page mode: Google sign-in, Drive reads, decisions) |
 | `desktop/src-tauri/src/` | Tauri shell: `lib.rs` (window, close-to-tray, autostart), `sidecar.rs` (engine process, READY, stop), `tray.rs`, `shell_state.rs` |
 | `desktop/splash/` | Local "Starting…" page; shows engine errors with Restart and Open log folder |
 | `packaging/` | PyInstaller spec, `build_sidecar.py`, `smoke_test.py`, `version.py` (one version in every file) |

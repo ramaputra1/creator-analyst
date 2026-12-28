@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import type { ReactNode } from "react";
 import { api, CLOUD, fmt, fmtDate, fmtInt, fmtUsd, PLATFORM_LABEL, type Daily, type Post, type Proposal, type Summary } from "../api";
 import { DailyBars, RetentionRow, TrendLine } from "../components/charts";
+import { Icon, PlatformIcon, PlatformName } from "../components/icons";
 import { Button, Card, Empty, ErrorNote, Loading, Meter, PageHeader, StatTile, useApi } from "../components/ui";
 
 const TRAFFIC: Record<string, string> = {
@@ -61,6 +63,20 @@ function ShareBars({ rows, labels }: { rows: { name: string; views_pct: number }
   );
 }
 
+/** One block per platform: its logo and name on top, then its cards. */
+function PlatformSection({ platform, detail, children }: { platform: string; detail?: string; children: ReactNode }) {
+  return (
+    <section className="space-y-4" aria-label={PLATFORM_LABEL[platform] ?? platform}>
+      <div className="flex flex-wrap items-center gap-3 border-b border-black/5 pb-2 pt-3 dark:border-white/10">
+        <PlatformIcon platform={platform} className="h-7 w-7" />
+        <h2 className="text-lg font-semibold">{PLATFORM_LABEL[platform] ?? platform}</h2>
+        {detail && <span className="text-sm text-[var(--text-secondary)]">{detail}</span>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
 export default function Overview() {
   const summary = useApi<Summary>("/summary");
   const daily = useApi<Daily[]>("/daily?days=90");
@@ -105,15 +121,15 @@ export default function Overview() {
 
           {yt?.this_week && (
             <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-              <StatTile label="Views, 7 days" value={fmtInt(yt.this_week.views)} delta={yt.change_pct?.views} hint="vs last week" />
-              <StatTile label="Watch hours, 7 days" value={fmt(yt.this_week.watch_hours, 1)} delta={yt.change_pct?.watch_hours} hint="vs last week" />
-              <StatTile label="Net subscribers, 7 days" value={`${yt.this_week.subs_net >= 0 ? "+" : ""}${fmtInt(yt.this_week.subs_net)}`} delta={yt.change_pct?.subs_net} />
-              <StatTile label="Estimated Whop payout" value={fmtUsd(s.whop_total_estimate_usd)} hint={`${s.whop.length} clips`} />
+              <StatTile icon={<PlatformIcon platform="youtube" />} label="YouTube views, 7 days" value={fmtInt(yt.this_week.views)} delta={yt.change_pct?.views} hint="vs last week" />
+              <StatTile icon={<PlatformIcon platform="youtube" />} label="YouTube watch hours, 7 days" value={fmt(yt.this_week.watch_hours, 1)} delta={yt.change_pct?.watch_hours} hint="vs last week" />
+              <StatTile icon={<PlatformIcon platform="youtube" />} label="YouTube net subscribers, 7 days" value={`${yt.this_week.subs_net >= 0 ? "+" : ""}${fmtInt(yt.this_week.subs_net)}`} delta={yt.change_pct?.subs_net} />
+              <StatTile icon={<Icon name="coin" className="h-4 w-4 text-[var(--series-4)]" />} label="Estimated Whop payout" value={fmtUsd(s.whop_total_estimate_usd)} hint={`${s.whop.length} clips`} />
             </div>
           )}
 
           {s.accounts.some((a) => a.platform !== "youtube") && (
-            <Card title="All platforms, last 7 days">
+            <Card title="All platforms, last 7 days" icon={<Icon name="all" />}>
               <table className="w-full text-sm">
                 <thead className="text-left text-xs text-[var(--text-secondary)]">
                   <tr><th className="py-1 font-medium">Platform</th><th className="text-right font-medium">Views</th>
@@ -125,7 +141,7 @@ export default function Overview() {
                     const d = a.change_pct?.views;
                     return (
                       <tr key={a.platform + a.account} className="border-t border-black/5 dark:border-white/5">
-                        <td className="py-2 font-medium">{PLATFORM_LABEL[a.platform] ?? a.platform}</td>
+                        <td className="py-2 font-medium"><PlatformName platform={a.platform} /></td>
                         <td className="text-right">{a.this_week ? fmtInt(a.this_week.views) : "–"}</td>
                         <td className={`text-right ${d == null ? "" : d >= 0 ? "text-[var(--good)]" : "text-[var(--critical)]"}`}>
                           {d == null ? "–" : `${d >= 0 ? "▲" : "▼"} ${fmt(Math.abs(d), 1)}%`}
@@ -140,61 +156,64 @@ export default function Overview() {
             </Card>
           )}
 
-          {yt?.monetization_progress && (
-            <Card title="YouTube monetization progress">
-              <div className="grid gap-6 md:grid-cols-2">
-                <Meter label="Watch hours, 12 months" value={yt.monetization_progress.watch_hours_365d} target={yt.monetization_progress.target_hours} unit="hours" eta={yt.monetization_progress.eta_days_to_target_hours} />
-                <Meter label="Subscribers" value={yt.monetization_progress.subscribers} target={yt.monetization_progress.target_subscribers} unit="" eta={yt.monetization_progress.eta_days_to_target_subscribers} />
-              </div>
-              <p className="mt-4 text-xs text-[var(--text-secondary)]">{yt.monetization_progress.note}</p>
-            </Card>
-          )}
-
-          {ytDaily.length > 0 && (
-            <div className="grid gap-5 lg:grid-cols-2">
-              <Card title="YouTube daily views, 90 days">
-                <TrendLine data={ytDaily.map((d) => ({ date: d.date, value: d.views }))} unit="views" label="Chart of YouTube daily views over the last 90 days" />
-              </Card>
-              <Card title="YouTube daily watch hours, 90 days">
-                <DailyBars data={ytDaily.map((d) => ({ date: d.date, value: d.watch_minutes / 60 }))} unit="hours" label="Chart of YouTube daily watch hours over the last 90 days" />
-              </Card>
-            </div>
-          )}
-
           {[...s.accounts].sort((a, b) => Number(b.platform === "youtube") - Number(a.platform === "youtube")).map((a) => (
-            <div key={a.platform + a.account} className="grid gap-5 lg:grid-cols-2">
-              <Card title={`${PLATFORM_LABEL[a.platform] ?? a.platform}: fastest growing this week`}>
-                <PostList posts={a.top_posts_7d} empty="No 7-day data yet." />
-              </Card>
-              <Card title={`${PLATFORM_LABEL[a.platform] ?? a.platform}: needs attention`}>
-                <PostList posts={a.weakest_posts_7d} empty="No recent posts are falling behind." />
-              </Card>
-            </div>
-          ))}
-
-          {yt && (yt.breakdown_28d.traffic_source || yt.breakdown_28d.country) && (
-            <div className="grid gap-5 lg:grid-cols-2">
-              {yt.breakdown_28d.traffic_source && (
-                <Card title="YouTube traffic sources, 28 days"><ShareBars rows={yt.breakdown_28d.traffic_source} labels={TRAFFIC} /></Card>
-              )}
-              {yt.breakdown_28d.country && (
-                <Card title="YouTube viewer countries, 28 days"><ShareBars rows={yt.breakdown_28d.country} /></Card>
-              )}
-            </div>
-          )}
-
-          {yt?.latest_long_video_retention && yt.latest_long_video_retention.length > 0 && (
-            <Card title="Viewers still watching, latest long videos">
-              <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                {yt.latest_long_video_retention.map((r) => (
-                  <div key={r.post_id}>
-                    <p className="mb-2 truncate text-sm font-medium" title={r.title}>{r.title}</p>
-                    <RetentionRow points={r.audience_remaining_pct} />
+            <PlatformSection key={a.platform + a.account} platform={a.platform}
+              detail={a.data_until ? `Data through ${fmtDate(a.data_until)}` : undefined}>
+              {a.platform === "youtube" && yt?.monetization_progress && (
+                <Card title="Monetization progress" icon={<Icon name="target" />}>
+                  <div className="grid gap-6 md:grid-cols-2">
+                    <Meter label="Watch hours, 12 months" value={yt.monetization_progress.watch_hours_365d} target={yt.monetization_progress.target_hours} unit="hours" eta={yt.monetization_progress.eta_days_to_target_hours} />
+                    <Meter label="Subscribers" value={yt.monetization_progress.subscribers} target={yt.monetization_progress.target_subscribers} unit="" eta={yt.monetization_progress.eta_days_to_target_subscribers} />
                   </div>
-                ))}
+                  <p className="mt-4 text-xs text-[var(--text-secondary)]">{yt.monetization_progress.note}</p>
+                </Card>
+              )}
+
+              {a.platform === "youtube" && ytDaily.length > 0 && (
+                <div className="grid gap-5 lg:grid-cols-2">
+                  <Card title="Daily views, 90 days" icon={<Icon name="chart" />}>
+                    <TrendLine data={ytDaily.map((d) => ({ date: d.date, value: d.views }))} unit="views" label="Chart of YouTube daily views over the last 90 days" />
+                  </Card>
+                  <Card title="Daily watch hours, 90 days" icon={<Icon name="clock" />}>
+                    <DailyBars data={ytDaily.map((d) => ({ date: d.date, value: d.watch_minutes / 60 }))} unit="hours" label="Chart of YouTube daily watch hours over the last 90 days" />
+                  </Card>
+                </div>
+              )}
+
+              <div className="grid gap-5 lg:grid-cols-2">
+                <Card title="Fastest growing this week" icon={<Icon name="up" className="h-4 w-4 text-[var(--good)]" />}>
+                  <PostList posts={a.top_posts_7d} empty="No 7-day data yet." />
+                </Card>
+                <Card title="Needs attention" icon={<Icon name="alert" className="h-4 w-4 text-[var(--critical)]" />}>
+                  <PostList posts={a.weakest_posts_7d} empty="No recent posts are falling behind." />
+                </Card>
               </div>
-            </Card>
-          )}
+
+              {a.platform === "youtube" && (a.breakdown_28d.traffic_source || a.breakdown_28d.country) && (
+                <div className="grid gap-5 lg:grid-cols-2">
+                  {a.breakdown_28d.traffic_source && (
+                    <Card title="Traffic sources, 28 days" icon={<Icon name="compass" />}><ShareBars rows={a.breakdown_28d.traffic_source} labels={TRAFFIC} /></Card>
+                  )}
+                  {a.breakdown_28d.country && (
+                    <Card title="Viewer countries, 28 days" icon={<Icon name="globe" />}><ShareBars rows={a.breakdown_28d.country} /></Card>
+                  )}
+                </div>
+              )}
+
+              {a.platform === "youtube" && a.latest_long_video_retention && a.latest_long_video_retention.length > 0 && (
+                <Card title="Viewers still watching, latest long videos" icon={<Icon name="eye" />}>
+                  <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                    {a.latest_long_video_retention.map((r) => (
+                      <div key={r.post_id}>
+                        <p className="mb-2 truncate text-sm font-medium" title={r.title}>{r.title}</p>
+                        <RetentionRow points={r.audience_remaining_pct} />
+                      </div>
+                    ))}
+                  </div>
+                </Card>
+              )}
+            </PlatformSection>
+          ))}
         </div>
       )}
     </>

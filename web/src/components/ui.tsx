@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { api } from "../api";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { api, CLOUD, openLink } from "../api";
+import { Icon } from "./icons";
 
 export function useApi<T>(path: string | null) {
   const [data, setData] = useState<T | null>(null);
@@ -35,12 +36,14 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
   );
 }
 
-export function Card({ title, children, className = "", action }: { title?: ReactNode; children: ReactNode; className?: string; action?: ReactNode }) {
+export function Card({ title, icon, children, className = "", action }: {
+  title?: ReactNode; icon?: ReactNode; children: ReactNode; className?: string; action?: ReactNode;
+}) {
   return (
     <section className={`min-w-0 rounded-xl border border-black/5 bg-[var(--surface)] p-5 shadow-sm dark:border-white/5 ${className}`}>
       {(title || action) && (
         <div className="mb-4 flex items-center justify-between gap-2">
-          {title && <h2 className="text-sm font-semibold">{title}</h2>}
+          {title && <h2 className="flex items-center gap-2 text-sm font-semibold">{icon}{title}</h2>}
           {action}
         </div>
       )}
@@ -49,10 +52,12 @@ export function Card({ title, children, className = "", action }: { title?: Reac
   );
 }
 
-export function StatTile({ label, value, delta, hint }: { label: string; value: string; delta?: number | null; hint?: string }) {
+export function StatTile({ label, value, delta, hint, icon }: {
+  label: string; value: string; delta?: number | null; hint?: string; icon?: ReactNode;
+}) {
   return (
     <Card>
-      <p className="text-xs font-medium text-[var(--text-secondary)]">{label}</p>
+      <p className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)]">{icon}{label}</p>
       <p className="mt-2 text-2xl font-semibold tabular-nums">{value}</p>
       <p className="mt-1 h-4 text-xs text-[var(--text-secondary)]">
         {delta !== undefined && delta !== null && (
@@ -119,7 +124,7 @@ export function Button({ children, onClick, variant = "primary", disabled, type 
   }[variant];
   return (
     <button type={type} onClick={onClick} disabled={disabled}
-      className={`rounded-lg px-3.5 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${styles}`}>
+      className={`inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${styles}`}>
       {children}
     </button>
   );
@@ -204,5 +209,37 @@ export function Guide({ title, children }: { title: string; children: ReactNode 
       <summary className="cursor-pointer font-medium text-[var(--series-1)]">{title}</summary>
       <div className="mt-2 space-y-2 text-[var(--text-secondary)]">{children}</div>
     </details>
+  );
+}
+
+/** A real button for choosing a file (the browser's own file input is easy to miss). */
+export function FileButton({ accept, onFile, label = "Choose file…", status }: {
+  accept: string;
+  onFile: (file: File) => void;
+  label?: string;
+  status?: ReactNode;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <input ref={input} type="file" accept={accept} className="hidden" tabIndex={-1} onChange={(e) => {
+        const file = e.target.files?.[0];
+        e.target.value = "";
+        if (file) onFile(file);
+      }} />
+      <Button variant="secondary" onClick={() => input.current?.click()}><Icon name="upload" />{label}</Button>
+      {status && <span className="text-sm text-[var(--text-secondary)]">{status}</span>}
+    </div>
+  );
+}
+
+/** A link that opens in the default browser. The desktop window does not open new windows itself. */
+export function ExternalLink({ href, children, className = "" }: { href: string; children: ReactNode; className?: string }) {
+  if (CLOUD) return <a href={href} target="_blank" rel="noreferrer" className={className}>{children}</a>;
+  return (
+    <a href={href} className={className} onClick={(e) => {
+      e.preventDefault();
+      void openLink(href);
+    }}>{children}</a>
   );
 }

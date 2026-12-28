@@ -44,3 +44,24 @@ body {
 .prose-report ul { list-style: disc; }
 .prose-report ol { list-style: decimal; }
 .prose-report strong { font-weight: 600; }
+
+/* AI answers in Ask: Markdown with tight spacing inside a chat bubble. */
+.prose-chat { line-height: 1.6; }
+.prose-chat > :first-child { margin-top: 0; }
+.prose-chat > :last-child { margin-bottom: 0; }
+.prose-chat p { margin: 0.45rem 0; }
+.prose-chat h1, .prose-chat h2, .prose-chat h3, .prose-chat h4 { font-weight: 600; margin: 0.9rem 0 0.35rem; }
+.prose-chat h1, .prose-chat h2 { font-size: 1rem; }
+.prose-chat h3, .prose-chat h4 { font-size: 0.925rem; }
+.prose-chat ul, .prose-chat ol { margin: 0.45rem 0 0.45rem 1.2rem; }
+.prose-chat ul { list-style: disc; }
+.prose-chat ol { list-style: decimal; }
+.prose-chat li { margin: 0.15rem 0; }
+.prose-chat li > p { margin: 0; }
+.prose-chat strong { font-weight: 650; }
+.prose-chat em { font-style: italic; }
+.prose-chat code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85em; padding: 0.1em 0.3em; border-radius: 0.3rem; background: rgb(127 127 127 / 0.15); }
+.prose-chat pre { overflow-x: auto; padding: 0.6rem; border-radius: 0.5rem; background: rgb(127 127 127 / 0.12); }
+.prose-chat pre code { padding: 0; background: none; }
+.prose-chat blockquote { border-left: 3px solid var(--grid); padding-left: 0.75rem; color: var(--text-secondary); }
+.prose-chat hr { border-color: var(--grid); margin: 0.75rem 0; }

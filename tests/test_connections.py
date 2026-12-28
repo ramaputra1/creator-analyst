@@ -184,6 +184,29 @@ def test_backup_and_open_folder(client, monkeypatch):
     assert client.post("/api/system/open-folder", json={"which": "/etc"}).status_code == 422
 
 
+def test_open_link_only_opens_known_sites(client, monkeypatch):
+    opened = []
+    monkeypatch.setattr("webbrowser.open", lambda url: opened.append(url) or True)
+    for url in ("https://console.cloud.google.com/auth/clients/create", "https://www.youtube.com/watch?v=x",
+                "https://developers.facebook.com/tools/explorer/", "https://t.me/BotFather"):
+        assert client.post("/api/system/open-link", json={"url": url}).json() == {"opened": True}
+    assert opened == ["https://console.cloud.google.com/auth/clients/create", "https://www.youtube.com/watch?v=x",
+                      "https://developers.facebook.com/tools/explorer/", "https://t.me/BotFather"]
+    for url in ("http://console.cloud.google.com/", "https://evil.example/", "https://google.com.evil.example/",
+                "https://notgoogle.com/", "https://user:pw@www.youtube.com/", "file:///etc/passwd",
+                "javascript:alert(1)", "https://[::1/"):
+        assert client.post("/api/system/open-link", json={"url": url}).status_code == 400, url
+    assert len(opened) == 4
+
+
+def test_open_link_allows_the_cloud_web_page(client, monkeypatch):
+    monkeypatch.setattr("webbrowser.open", lambda url: True)
+    monkeypatch.setenv("ANALYST_CLOUD_CLIENT_ID", "cid.apps.googleusercontent.com")
+    monkeypatch.setenv("ANALYST_CLOUD_WEB_URL", "https://someone.github.io/creator-analyst/")
+    assert client.post("/api/system/open-link", json={"url": "https://someone.github.io/creator-analyst/"}).status_code == 200
+    assert client.post("/api/system/open-link", json={"url": "https://other.github.io/"}).status_code == 400
+
+
 def test_status_reports_timezone_and_version(client):
     settings.set(db.connect(client.db), "general.timezone", "Asia/Jakarta")
     st = client.get("/api/status").json()

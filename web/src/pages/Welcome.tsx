@@ -6,6 +6,7 @@ import {
   useConnections, YouTubeConnect,
 } from "../components/connect";
 import { Button, Card, ErrorNote, Loading, Note, useApi } from "../components/ui";
+import { PlatformIcon } from "../components/icons";
 
 const STEPS = ["AI", "Accounts", "Telegram", "Cloud history", "First collection"];
 const PLATFORMS = ["youtube", "instagram", "facebook", "tiktok"] as const;
@@ -74,7 +75,8 @@ function AccountsStep({ c, secrets, onChange }: { c: Connections; secrets: Secre
           <div key={p} className="rounded-lg border border-black/10 dark:border-white/15">
             <div className="flex flex-wrap items-center justify-between gap-3 p-3">
               <div className="min-w-0 flex-1">
-                <p className="font-medium">
+                <p className="flex items-center gap-2 font-medium">
+                  <PlatformIcon platform={p} />
                   {PLATFORM_INFO[p].name}
                   {conn.display_name && <span className="font-normal text-[var(--text-secondary)]"> · {conn.display_name}</span>}
                 </p>

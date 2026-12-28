@@ -29,6 +29,19 @@ export async function api<T>(path: string, init?: RequestInit & { json?: unknown
   return res.json() as Promise<T>;
 }
 
+/** Open a web page in the default browser. The engine opens it, so it works inside the desktop window too. */
+export async function openLink(url: string): Promise<void> {
+  if (CLOUD) {
+    window.open(url, "_blank", "noopener,noreferrer");
+    return;
+  }
+  try {
+    await api<{ opened: boolean }>("/system/open-link", { method: "POST", json: { url } });
+  } catch {
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+}
+
 // ---- data types from the backend ----
 export type Week = { views: number; watch_hours: number; subs_net: number; days: number };
 
