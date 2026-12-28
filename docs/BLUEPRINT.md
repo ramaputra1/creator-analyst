@@ -1,7 +1,8 @@
 # Social Analyst Blueprint (desktop app)
 
-Design version 1.3, December 27, 2026 (1.0: December 15; 1.1 adds cloud history, section 24; 1.2 adds
-moving between computers, section 25; 1.3 adds using a Claude plan through Claude Code, section 26).
+Design version 1.4, December 27, 2026 (1.0: December 15; 1.1 adds cloud history, section 24; 1.2 adds
+moving between computers, section 25; 1.3 adds using a Claude plan through Claude Code, section 26; 1.4 adds
+setup guides with pictures, platform icons, and Markdown answers, section 12.2).
 Owner: Rama.
 
 This document is the source of truth for AI coding agents and for Rama. The work order is in
@@ -199,7 +200,7 @@ social-analyst/
 ├── tests/
 │   ├── fixtures/<platform>/   sample API responses (JSON), IDs anonymized
 │   └── test_*.py
-├── web/                       React (already exists)
+├── web/                       React (already exists); src/guides/ holds the setup guides (12.2)
 ├── desktop/                   NEW: Tauri
 │   ├── package.json           @tauri-apps/cli
 │   ├── splash/index.html      "Starting..." screen
@@ -547,6 +548,7 @@ Every endpoint under `/api` uses JSON and needs the session cookie, except those
 | `GET /api/ai/claude-code` | `{found, name, command}`: is Claude Code installed, and the `claude mcp add` command (26.4) | M11 |
 | `POST /api/ai/claude-code/connect` | Run that command with the found Claude Code (removes an older entry first) | M11 |
 | `POST /api/system/open-folder` `{which: data, logs}` | Open a folder in Finder/Explorer | M3 |
+| `POST /api/system/open-link` `{url}` | Open an `https` link in the default browser; only the platform, Google, Meta, TikTok, Telegram, and Whop sites, and the cloud web page (the desktop window does not open new windows itself) | M12 |
 | `POST /api/system/backup`, `GET /api/system/export` | Backup (M3) and CSV zip export | Backup M3 |
 | `GET /api/cloud` | Cloud history status: `available`, `consent_at`, `consent_current`, `enabled`, `account`, `status` (`off`, `on`, `needs_login`, `needs_consent`, `needs_name`, `away`, `full`, `error`), `last_sync_at`, `last_error`, `used_bytes`, `web_url`, `device` (`id`, `name`, `suggested_name`), `role` (`solo`, `home`, `away`), `home` (`device_name`, `since`, `last_active`), `away`, `moved_from` | M9, M10 |
 | `POST /api/cloud/start` `{consent: true, device_name}` | Record consent and this computer's name, open Google sign-in | M9, M10 |
@@ -808,11 +810,11 @@ one axis per chart. Status always uses an icon + text, never color alone.
 | Page | Contents | Changes |
 | --- | --- | --- |
 | Welcome | First-run wizard, every step optional: 1) choose the AI and enter its key (says what works without it), 2) connect your accounts (YouTube, Instagram, Facebook Page, TikTok; open the ones you use), 3) Telegram, 4) cloud history (the notice in 24.2), 5) first data collection (only when an account is connected). A step shows a check mark only when something was set up, otherwise "skipped". Each form explains in plain words why it is needed, with a "How do I get this?" guide. | |
-| Overview | KPIs, trends, YPP progress | Add a connection status card, AI cost this month, a warning when data is older than 24 hours |
+| Overview | KPIs, trends, YPP progress | Add a connection status card, AI cost this month, a warning when data is older than 24 hours. Grouped by platform: each block starts with the platform's logo and name, and each card has a small icon (M12) |
 | Content | Post table vs median | Platform and format filters; post detail panel: snapshot chart, retention, proposal history |
 | Reports | Report list | Write report now button with a cost estimate |
 | Proposals | Pending and history | Edit before approving, thumbnail upload, Revert, Outcomes tab |
-| Ask | Chat | Show the cost per answer |
+| Ask | Chat | Show the cost per answer. AI answers render Markdown (bold, italics, lists, headings; never raw HTML). Question ideas grouped by topic, with tips; a click puts the text in the box (M12) |
 | Whop | Campaigns and clips | Days left per campaign, TikTok CSV import |
 | Settings | | Redesigned, see 12.1 |
 
@@ -834,6 +836,25 @@ one axis per chart. Status always uses an icon + text, never color alone.
    "Start at login" is set from the tray menu.
 8. Cloud history (section 24): the notice, Turn on, signed-in account, last sync, size in Drive,
    Sync now, Open the web page, Turn off, Delete cloud history.
+
+File inputs are real buttons ("Choose file…") with the chosen file or saved state next to them. Account cards
+show the platform's logo.
+
+### 12.2 Setup guides
+
+Each connection card (YouTube, Instagram, Facebook Page, TikTok live, TikTok file import, Telegram) opens a
+step-by-step guide that covers the whole window, in Settings and in the Welcome wizard; the form underneath
+keeps what was typed. A guide lists what is needed and how long it takes, then numbered steps. Each step has
+plain instructions, buttons that open the exact page (through `POST /api/system/open-link`), a Copy button for
+values such as the TikTok redirect URI, and a drawing of the screen with numbered red rings on what to click.
+
+- The drawings are simple components (`web/src/guides/mock.tsx`), not screenshots: the repo is public, and
+  real screenshots would show account names, emails, and project ids. A note on each guide says so.
+- Labels follow the platforms' official help pages (December 2026). Where a label could not be confirmed, the
+  text says what to look for instead of quoting it.
+- Each guide ends with what "done" looks like and an "If something goes wrong" list.
+- Platform logos are Simple Icons path data (CC0), drawn in each brand's color; section icons are drawn for this
+  app. No icon library.
 
 ## 13. Desktop shell (Tauri 2)
 
@@ -1061,6 +1082,7 @@ into all of them. Release steps: bump, merge to `main`, `git tag vX.Y.Z`, `git p
 | Prompt injection through comments sent to Claude Code (Claude plan) | `claude -p` runs with no tools, no MCP, no skills, no settings files or hooks, in an empty folder, with an allowlisted environment (26.1): it can only answer |
 | Claude Code in a terminal changes an account | The MCP server only reads (read-only connection) and `suggest_change` only adds a `pending` proposal with the `generate()` checks; Whop clips refused in code; approval stays in the app (26.3) |
 | Claude credentials | The app never reads, stores, or passes them on; it runs the Claude Code program Rama signed in to himself |
+| The page makes the engine open arbitrary sites | `open-link` takes only `https` URLs without a user name or password, on a fixed list of domains (and the cloud web page's own host); anything else gets 400 |
 | Two computers change the same accounts | One home computer (25.1); an away computer skips jobs, refuses `decide()`/`revert()`, and stops the Telegram bot; it checks `home.json` before jobs and decisions when its last check is older than 5 minutes |
 
 ## 16. Testing and CI
@@ -1115,8 +1137,12 @@ into all of them. Release steps: bump, merge to `main`, `git tag vX.Y.Z`, `git p
   `access_type=offline`, `prompt=consent`, PKCE. Open the URL with `webbrowser.open()`. Keep `state`
   and the code verifier in memory (valid for 10 minutes). In the callback use `flow.fetch_token(code=...)`.
   The UI polls `GET /api/connections` every 2 seconds until connected.
-- The Google consent screen must be In production. In Testing status, refresh tokens expire after 7
-  days.
+- Recommended setup (M12): Google Auth Platform **Personal mode**
+  (`console.cloud.google.com/auth/overview/personal`). It creates a project and a Desktop client in one step;
+  only the Google account that made it can sign in; no verification, no unverified-app screen, and no 7-day
+  limit. The three YouTube APIs are still turned on in the API Library.
+- Classic setup: an External app must be In production; in Testing status, refresh tokens expire after 7
+  days, and an unverified app shows Google's warning screen.
 - When connecting YouTube (M3), also create a Reporting API job for reach reports, so the data starts
   accumulating before the feature is built in M8.
 - Existing collector: video metadata (≤180 seconds = short), lifetime metrics per video, 35 days of

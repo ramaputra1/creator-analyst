@@ -1,6 +1,6 @@
 # Social Analyst Roadmap
 
-Twelve stages. Each stage ends with a usable app, and from M3 on the app reads real channel data. Work
+Thirteen stages. Each stage ends with a usable app, and from M3 on the app reads real channel data. Work
 through them in order. One stage = one branch = one pull request. The spec is in
 [BLUEPRINT.md](BLUEPRINT.md); ready-to-use prompts are in [PROMPTS.md](PROMPTS.md).
 
@@ -20,6 +20,7 @@ The day estimates below are rough estimates for part-time work with AI help.
 | M9 | Cloud history + web page | A proposal approved on the web page is applied by the app | 4–6 days |
 | M10 | Move between computers | The app moves to a second computer with one confirmation and the first one stops | 3–4 days |
 | M11 | Claude plan through Claude Code | Reports run without an API key, and Claude Code in a terminal answers from the app's data | 2–3 days |
+| M12 | Easier setup and reading | A first-time user connects YouTube with the guide alone | 1–2 days |
 
 ## How to work with the AI in your IDE
 
@@ -221,3 +222,19 @@ Code in a terminal reads the app's data over MCP and can suggest changes that wa
 
 Done when: with no API key, Test, a report, and Ask AI work through the Claude plan, and `claude` in a
 terminal answers from the app's numbers and adds a proposal that waits in Proposals.
+
+## M12. Easier setup and reading
+
+Make the first setup and the daily reading easier for someone doing this for the first time (BLUEPRINT 12
+and 12.2).
+
+- [x] M12.1 Ask AI renders Markdown answers (bold, italics, lists, headings), and offers question ideas by topic with tips.
+- [x] M12.2 Real "Choose file…" buttons for the YouTube key file and the TikTok CSV import.
+- [x] M12.3 Setup guide pages with drawn screens for YouTube (Google Personal mode), Instagram, Facebook Page, TikTok (live and file), and Telegram.
+- [x] M12.4 Platform logos and section icons: Overview grouped by platform, Content, Whop, account cards, Welcome.
+- [x] M12.5 `POST /api/system/open-link`: links open in the default browser from the desktop window (guides, post links, the cloud web page); fixes the Ask page on browsers whose `scrollIntoView` returns a Promise.
+- [x] M12.6 Docs: BLUEPRINT 12.2, 19.1 (Personal mode), API and security rows; SETUP-API; AGENTS.md code map.
+- [x] M12.7 Rama reviews the UI in a browser preview (approved 2026-12-27).
+- [ ] M12.8 Rama connects YouTube with the guide alone (Google Personal mode).
+
+Done when: a first-time user connects YouTube by following the guide in the app, without other help.

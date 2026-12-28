@@ -62,6 +62,22 @@ the command in Settings > AI > Use with Claude Code (after `ANALYST_DATA_DIR=` a
 
 ## YouTube (Google Cloud, free)
 
+The app has a step-by-step guide with pictures: Settings > Accounts > YouTube > Step-by-step guide.
+
+Recommended, about 5 minutes (Google's Personal mode: no verification, no "unverified app" screen, no 7-day limit;
+only the Google account that made it can sign in):
+
+1. Sign in with the Google account that owns the channel and open
+   console.cloud.google.com/auth/overview/personal. Keep the suggested project (`personal-mode-app`).
+2. Application type: Desktop app. Tick the Terms of Service box, then Continue.
+3. In "OAuth client created", click Download JSON. The secret is shown only once.
+4. In the API Library, with that project selected, enable YouTube Data API v3, YouTube Analytics API, and
+   YouTube Reporting API.
+5. In the app: Settings > Accounts > YouTube > Choose file… > Connect YouTube. Tick Select all if Google lists
+   permissions.
+
+Classic setup, if Personal mode is not available for your account:
+
 1. Open console.cloud.google.com and create a new project, for example `social-analyst`.
 2. APIs & Services > Library: enable YouTube Data API v3, YouTube Analytics API, and YouTube
    Reporting API.

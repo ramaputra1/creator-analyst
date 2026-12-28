@@ -3,7 +3,7 @@ import {
   api, CLOUD, fmtDate, fmtDateTime, fmtInt, PLATFORM_LABEL,
   type Comments, type Outcome, type OutcomeCheck, type Outcomes, type Proposal,
 } from "../api";
-import { Badge, Button, Card, Empty, ErrorNote, Loading, Note, PageHeader, useApi } from "../components/ui";
+import { Badge, Button, Card, Empty, ErrorNote, ExternalLink, Loading, Note, PageHeader, useApi } from "../components/ui";
 
 const KIND: Record<string, string> = {
   title: "Change title",
@@ -174,7 +174,7 @@ function ProposalCard({ p, onUpdate }: { p: Proposal; onUpdate: (p: Proposal) =>
           <h3 className="mt-1 font-semibold">{KIND[p.kind] ?? p.kind}</h3>
           {p.post_title && (
             <p className="mt-0.5 truncate text-sm text-[var(--text-secondary)]">
-              {p.post_url ? <a href={p.post_url} target="_blank" rel="noreferrer" className="hover:underline">{p.post_title}</a> : p.post_title}
+              {p.post_url ? <ExternalLink href={p.post_url} className="hover:underline">{p.post_title}</ExternalLink> : p.post_title}
             </p>
           )}
         </div>
@@ -338,7 +338,7 @@ function OutcomeCard({ o }: { o: Outcome }) {
         <div className="min-w-0">
           <p className="text-xs text-[var(--text-secondary)]">#{o.proposal_id} · {KIND[o.kind] ?? o.kind} · applied {fmtDate(o.applied_at)}</p>
           <h3 className="mt-1 truncate font-semibold">
-            {o.post_url ? <a href={o.post_url} target="_blank" rel="noreferrer" className="hover:underline">{o.post_title ?? o.post_id}</a> : o.post_title ?? o.post_id}
+            {o.post_url ? <ExternalLink href={o.post_url} className="hover:underline">{o.post_title ?? o.post_id}</ExternalLink> : o.post_title ?? o.post_id}
           </h3>
           {o.kind !== "thumbnail" && o.current_value && (
             <p className="mt-0.5 text-sm text-[var(--text-secondary)]">{o.current_value} → {o.proposed_value}</p>

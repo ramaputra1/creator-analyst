@@ -1,19 +1,22 @@
-"""Health, status, manual job runs, backup, and opening the data or log folder."""
+"""Health, status, manual job runs, backup, opening the data or log folder, and opening help links."""
 
 from __future__ import annotations
 
 import datetime as dt
 import subprocess
 import sys
+import webbrowser
 from typing import Literal
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from analyst import __version__, jobs, metrics, notify, paths, schedule, settings
 from analyst.ai import registry
 from analyst.api.deps import Conn, auth
 from analyst.collectors import youtube
+from analyst.oauth import google_cloud
 
 router = APIRouter(prefix="/api", dependencies=auth)
 public = APIRouter(prefix="/api")  # no session cookie needed
@@ -75,3 +78,36 @@ def open_folder(body: Folder):
     opener = {"darwin": ["open"], "win32": ["explorer"]}.get(sys.platform, ["xdg-open"])
     subprocess.Popen([*opener, str(folder)])
     return {"ok": True, "path": str(folder)}
+
+
+# Sites the setup guides and post links point to. The page cannot make the engine open any other site.
+LINK_DOMAINS = ("google.com", "youtube.com", "youtu.be", "facebook.com", "instagram.com", "tiktok.com",
+                "telegram.org", "t.me", "whop.com")
+
+
+class Link(BaseModel):
+    url: str = Field(max_length=2000)
+
+
+def link_allowed(url: str) -> bool:
+    """https only, no user:password part, and a host on LINK_DOMAINS or the cloud web page's host."""
+    try:
+        parts = urlsplit(url)
+        host = (parts.hostname or "").lower()
+    except ValueError:
+        return False
+    if parts.scheme != "https" or not host or "@" in parts.netloc:
+        return False
+    if any(host == d or host.endswith("." + d) for d in LINK_DOMAINS):
+        return True
+    client = google_cloud.client()
+    web = urlsplit(client.web_url).hostname if client and client.web_url else None
+    return bool(web) and host == web.lower()
+
+
+@router.post("/system/open-link")
+def open_link(body: Link):
+    """Open a link in the default browser: the desktop window does not open new windows itself."""
+    if not link_allowed(body.url):
+        raise HTTPException(400, "The app only opens links to the platforms and help pages it knows.")
+    return {"opened": webbrowser.open(body.url)}

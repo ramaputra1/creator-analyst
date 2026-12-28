@@ -1,11 +1,12 @@
 // Connection widgets shared by the Settings page and the Welcome wizard.
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   api, ApiError, deleteSecret, fmtDateTime, putSecret, saveSettings,
   fmtDate, fmtInt, type AiProviderName, type AiProviders, type CloudStatus, type Connection, type Connections, type CsvPreview,
   type MoveResult, type SecretStatus,
 } from "../api";
-import { Badge, Button, Field, Guide, Note, Select, TextInput, useApi } from "./ui";
+import { GuideCallout } from "../guides/GuidePage";
+import { Badge, Button, ExternalLink, Field, FileButton, Note, Select, TextInput, useApi } from "./ui";
 
 // Status is shown with an icon and text, never color alone (BLUEPRINT section 12).
 const STATUS: Record<string, { icon: string; text: string; tone: string }> = {
@@ -107,10 +108,7 @@ export function YouTubeConnect({ conn, onChange }: { conn: Connections["youtube"
   const [busy, setBusy] = useState(false);
   const poll = usePoll();
 
-  async function upload(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
+  async function upload(file: File) {
     try {
       await putSecret("google_oauth_client", await file.text());
       setMsg({ tone: "good", text: `${file.name} saved in the system keychain.` });
@@ -179,24 +177,17 @@ export function YouTubeConnect({ conn, onChange }: { conn: Connections["youtube"
         <p className="text-sm text-[var(--text-secondary)]">
           YouTube only shares a channel's private numbers (watch time, retention, traffic sources) after its owner signs
           in with Google. Google requires each app to bring its own sign-in key, a small file you create once for free
-          in Google Cloud (about 10 minutes). Then you sign in, and the app reads your channel from then on.
+          in Google Cloud (about 5 minutes). Then you sign in, and the app reads your channel from then on.
         </p>
       )}
-      <Field label="1. Google sign-in file (client_secret.json)" hint={conn.client_json_set ? "Saved. Upload again to replace it." : "Not uploaded yet."}>
-        <input type="file" accept="application/json,.json" onChange={upload} className="text-sm" />
-      </Field>
-      {!conn.client_json_set && (
-        <Guide title="How do I get this file?">
-          <ol className="list-decimal space-y-1.5 pl-5">
-            <li>Open <b>console.cloud.google.com</b> and sign in. Create a new project, for example <code>social-analyst</code>.</li>
-            <li><b>APIs &amp; Services &gt; Library</b>: enable <b>YouTube Data API v3</b>, <b>YouTube Analytics API</b>, and <b>YouTube Reporting API</b>.</li>
-            <li><b>Google Auth Platform</b> (OAuth consent screen): choose <b>External</b>, enter an app name and your email. Under Audience, set the status to <b>In production</b> (in Testing the sign-in expires every 7 days).</li>
-            <li><b>Clients &gt; Create client</b>: type <b>Desktop app</b>. Download the JSON file.</li>
-            <li>Upload that file above, then delete it from Downloads: the app keeps it in the keychain.</li>
-          </ol>
-          <p>When you sign in, Google says "Google hasn't verified this app". That is expected for an app you made yourself: click <b>Advanced</b>, then <b>Go to social-analyst</b>.</p>
-        </Guide>
-      )}
+      <GuideCallout ids={["youtube"]} connected={connected} />
+      <div>
+        <p className="text-sm font-medium">1. Google sign-in file (client_secret.json)</p>
+        <div className="mt-1.5">
+          <FileButton accept="application/json,.json" onFile={(f) => void upload(f)}
+            status={conn.client_json_set ? "✓ Saved. Choose again to replace it." : "No file chosen yet."} />
+        </div>
+      </div>
       <div>
         <p className="text-sm font-medium">2. Sign in with the Google account that owns the channel</p>
         {!conn.client_json_set && <p className="mt-1 text-xs text-[var(--text-secondary)]">Upload the file in step 1 first; the buttons turn on after that.</p>}
@@ -264,16 +255,8 @@ export function TelegramConnect({ conn, secrets, onChange }: {
         <StatusBadge status={conn.status} />
       </div>
       <Problem account={conn} />
+      <GuideCallout ids={["telegram"]} connected={conn.paired} />
       <SecretField name="telegram_bot_token" label="1. Bot token" hint="The key of your own Telegram bot." status={secrets} onSaved={() => void onChange()} />
-      {!conn.token_set && (
-        <Guide title="How do I make a bot?">
-          <ol className="list-decimal space-y-1.5 pl-5">
-            <li>In Telegram, open a chat with <b>@BotFather</b> (the official bot with a blue check mark).</li>
-            <li>Send <code>/newbot</code>, then choose a name and a username ending in <code>bot</code>.</li>
-            <li>BotFather replies with a token like <code>123456789:AA…</code>. Copy it into the field above.</li>
-          </ol>
-        </Guide>
-      )}
       <div>
         <p className="text-sm font-medium">2. Pair your chat</p>
         <p className="mt-1 text-xs text-[var(--text-secondary)]">
@@ -395,8 +378,9 @@ export function InstagramConnect({ conn, secrets, onChange }: {
     <div className="space-y-3">
       <Header conn={conn} empty="No account yet"
         detail={conn.token_expires_at ? `token renews itself before ${fmtDate(conn.token_expires_at)}` : undefined} />
+      <GuideCallout ids={["instagram"]} connected={conn.status === "connected"} />
       <SecretField name="instagram_token" label="Access token" status={secrets} onSaved={() => void test()}
-        hint="Long-lived token from the Meta app dashboard (Instagram API with Instagram login). See docs/SETUP-API.md." />
+        hint="Long-lived token from the Meta app dashboard (Instagram API with Instagram login)." />
       {conn.token_set && (
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" onClick={test} disabled={a.busy}>Test</Button>
@@ -435,6 +419,7 @@ export function FacebookConnect({ conn, secrets, onChange }: {
   return (
     <div className="space-y-3">
       <Header conn={conn} empty="No Page yet" detail={conn.page_id ? "Page token has no expiry date" : undefined} />
+      <GuideCallout ids={["facebook"]} connected={conn.status === "connected"} />
       <Field label="1. App ID"><TextInput value={appId} onChange={setAppId} placeholder="From the Meta app: App settings > Basic" /></Field>
       <SecretField name="meta_app_secret" label="2. App Secret" status={secrets} onSaved={() => void onChange()} />
       <Field label="3. Short-lived user token" hint="Graph API Explorer, with pages_show_list, pages_read_engagement, read_insights.">
@@ -487,6 +472,7 @@ export function TikTokConnect({ conn, secrets, onChange }: {
   return (
     <div className="space-y-3">
       <Header conn={conn} empty="No account yet" detail="the login renews itself daily" />
+      <GuideCallout ids={["tiktok", "tiktok_csv"]} connected={conn.status === "connected"} />
       <Field label="1. Client key" hint="From your TikTok for Developers app (sandbox). Redirect URI: http://127.0.0.1:*/oauth/tiktok/callback">
         <div className="flex gap-2">
           <TextInput value={key} onChange={setKey} />
@@ -525,10 +511,7 @@ export function TikTokCsvImport() {
   const [mapping, setMapping] = useState<Record<string, string | null>>({});
   const [msg, setMsg] = useState<Msg>(null);
 
-  async function choose(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
+  async function choose(file: File) {
     try {
       const p = await api<CsvPreview>("/imports/tiktok-csv", { method: "POST", json: { filename: file.name, content: await file.text() } });
       setPreview(p);
@@ -554,9 +537,14 @@ export function TikTokCsvImport() {
   const options = [{ value: "", label: "– not in file –" }, ...(preview?.headers ?? []).map((h) => ({ value: h, label: h }))];
   return (
     <div className="space-y-3">
-      <Field label="TikTok Studio file (.csv)" hint="TikTok Studio > Analytics > download. Excel files: save as CSV first.">
-        <input type="file" accept=".csv,text/csv" onChange={choose} className="text-sm" />
-      </Field>
+      <GuideCallout ids={["tiktok_csv"]} />
+      <div>
+        <p className="text-sm font-medium">TikTok Studio file (.csv)</p>
+        <div className="mt-1.5">
+          <FileButton accept=".csv,text/csv" onFile={(f) => void choose(f)} status={preview ? preview.filename : "No file chosen yet."} />
+        </div>
+        <p className="mt-1 text-xs text-[var(--text-secondary)]">TikTok Studio &gt; Analytics &gt; download. Excel files: save as CSV first.</p>
+      </div>
       {preview && (
         <>
           <p className="text-sm">{preview.filename}: {fmtInt(preview.total)} row(s). Check which column holds each number.</p>
@@ -915,10 +903,10 @@ export function CloudConnect({ onChange }: { onChange?: (s: CloudStatus) => void
                 </Button>
               )}
             {data.web_url && (
-              <a href={data.web_url} target="_blank" rel="noreferrer"
+              <ExternalLink href={data.web_url}
                 className="rounded-lg border border-black/10 px-3.5 py-2 text-sm font-medium hover:bg-black/5 dark:border-white/15 dark:hover:bg-white/5">
                 Open the web page
-              </a>
+              </ExternalLink>
             )}
             <Button variant="secondary" disabled={busy}
               onClick={() => void act("/cloud/off", undefined, () => away

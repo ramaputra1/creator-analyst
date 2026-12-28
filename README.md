@@ -107,8 +107,8 @@ npm run tauri dev` runs the engine from source (see AGENTS.md).
 
 On first start the app opens a Welcome wizard: the AI (Claude, your Claude plan, OpenAI, Gemini, or local Ollama) and its key, your
 accounts (YouTube, Instagram, Facebook Page, TikTok), Telegram, cloud history, and a first data collection. Every step
-is optional. Everything can be changed later in **Settings**; how to get each key is in
-[docs/SETUP-API.md](docs/SETUP-API.md). Secrets live in the system keychain (macOS Keychain, Windows
+is optional. Everything can be changed later in **Settings**. Each account card has a step-by-step guide with
+pictures; the same steps are in [docs/SETUP-API.md](docs/SETUP-API.md). Secrets live in the system keychain (macOS Keychain, Windows
 Credential Manager), never in files. Schedule, time zone, goals, and the channel profile are stored
 in the database.
 

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { fmt, fmtInt, PLATFORM_LABEL, type Post } from "../api";
-import { Card, Empty, ErrorNote, Loading, PageHeader, useApi } from "../components/ui";
+import { PlatformIcon } from "../components/icons";
+import { Card, Empty, ErrorNote, ExternalLink, Loading, PageHeader, useApi } from "../components/ui";
 
 type Key = "title" | "age_days" | "views_total" | "views_7d" | "ratio_vs_median" | "avg_pct_viewed" | "watch_hours_total"
   | "avg_view_sec" | "likes" | "comments" | "shares" | "saves" | "reach" | "skip_rate";
@@ -98,8 +99,9 @@ export default function Content() {
                 {rows.map((p) => (
                   <tr key={`${p.platform}-${p.post_id}`} className="hover:bg-black/[0.02] dark:hover:bg-white/[0.03]">
                     <td className="max-w-md px-4 py-2.5">
-                      {p.url ? <a href={p.url} target="_blank" rel="noreferrer" className="font-medium hover:underline">{p.title}</a> : <span className="font-medium">{p.title}</span>}
-                      <p className="text-xs text-[var(--text-secondary)]">
+                      {p.url ? <ExternalLink href={p.url} className="font-medium hover:underline">{p.title}</ExternalLink> : <span className="font-medium">{p.title}</span>}
+                      <p className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+                        <PlatformIcon platform={p.platform!} className="h-3.5 w-3.5" />
                         {PLATFORM_LABEL[p.platform!] ?? p.platform} · {FORMAT[p.format] ?? p.format}
                         {p.campaign_id ? ` · campaign ${p.campaign_id}` : ""}
                       </p>
