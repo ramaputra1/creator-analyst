@@ -287,9 +287,17 @@ def _migration_4(conn: sqlite3.Connection) -> None:
     _add_columns(conn, [("proposals", "target_id", "TEXT")])
 
 
+def _migration_5(conn: sqlite3.Connection) -> None:
+    # M13: a video's privacy and scheduled publish time, and the platform's live counters
+    # (YouTube's view, like, and comment counts arrive at once; analytics lag 2-3 days).
+    _add_columns(conn, [("posts", "privacy", "TEXT"), ("posts", "publish_at", "TEXT"),
+                        ("posts", "live_views", "INTEGER"), ("posts", "live_likes", "INTEGER"),
+                        ("posts", "live_comments", "INTEGER"), ("posts", "live_at", "TEXT")])
+
+
 # Numbered migrations: MIGRATIONS[0] is version 1. Never change or delete one after a release;
 # add a new one instead.
-MIGRATIONS = [_migration_1, _migration_2, _migration_3, _migration_4]
+MIGRATIONS = [_migration_1, _migration_2, _migration_3, _migration_4, _migration_5]
 
 
 def schema_version(conn: sqlite3.Connection) -> int:

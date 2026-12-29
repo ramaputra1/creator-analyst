@@ -82,6 +82,7 @@ TYPES: dict[str, Any] = {
     "ai.model_chat": NonEmpty,
     "ai.effort": NonEmpty,
     "ai.monthly_budget_usd": Annotated[float, Field(ge=0)],
+    "ai.chat_refresh_minutes": Annotated[int, Field(ge=0, le=1440)],
     "ai.ollama_url": NonEmpty,
     "ai.custom_prices": dict[str, dict[str, float]],
     "targets": Targets,
@@ -125,6 +126,7 @@ DEFAULTS: dict[str, Any] = {
     "ai.model_chat": "claude-opus-5-5",
     "ai.effort": "high",
     "ai.monthly_budget_usd": 5.0,
+    "ai.chat_refresh_minutes": 15,  # Ask AI collects new data first when the last collection is older; 0 = never
     "ai.ollama_url": "http://127.0.0.1:11434",
     "ai.custom_prices": {},
     "targets": {"yt_watch_hours_12m": 4000, "yt_subscribers": 1000},

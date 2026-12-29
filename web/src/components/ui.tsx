@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { api, CLOUD, openLink } from "../api";
+import { api, CLOUD, fmtDateTime, openLink, type Post } from "../api";
 import { Icon } from "./icons";
 
 export function useApi<T>(path: string | null) {
@@ -49,6 +49,19 @@ export function Card({ title, icon, children, className = "", action }: {
       )}
       {children}
     </section>
+  );
+}
+
+/** A post that is not public: an icon and text (never color alone). Nothing for public posts. */
+export function PostStatus({ post }: { post: Pick<Post, "status" | "scheduled_for"> }) {
+  const label = post.status === "scheduled" ? `Scheduled · ${fmtDateTime(post.scheduled_for)}`
+    : post.status === "private" ? "Private" : post.status === "unlisted" ? "Unlisted" : null;
+  if (!label) return null;
+  const icon = post.status === "scheduled" ? "clock" : post.status === "private" ? "lock" : "link";
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-[var(--series-1)]/10 px-2 py-0.5 text-xs font-medium text-[var(--series-1)]">
+      <Icon name={icon} className="h-3 w-3" />{label}
+    </span>
   );
 }
 

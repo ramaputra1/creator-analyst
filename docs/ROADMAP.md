@@ -1,6 +1,6 @@
 # Social Analyst Roadmap
 
-Thirteen stages. Each stage ends with a usable app, and from M3 on the app reads real channel data. Work
+Fourteen stages. Each stage ends with a usable app, and from M3 on the app reads real channel data. Work
 through them in order. One stage = one branch = one pull request. The spec is in
 [BLUEPRINT.md](BLUEPRINT.md); ready-to-use prompts are in [PROMPTS.md](PROMPTS.md).
 
@@ -21,6 +21,7 @@ The day estimates below are rough estimates for part-time work with AI help.
 | M10 | Move between computers | The app moves to a second computer with one confirmation and the first one stops | 3–4 days |
 | M11 | Claude plan through Claude Code | Reports run without an API key, and Claude Code in a terminal answers from the app's data | 2–3 days |
 | M12 | Easier setup and reading | A first-time user connects YouTube with the guide alone | 1–2 days |
+| M13 | New and scheduled videos; Ask AI reads the app | Ask AI reviews a private, scheduled video before it goes public | 1–2 days |
 
 ## How to work with the AI in your IDE
 
@@ -238,3 +239,29 @@ and 12.2).
 - [ ] M12.8 Rama connects YouTube with the guide alone (Google Personal mode).
 
 Done when: a first-time user connects YouTube by following the guide in the app, without other help.
+
+## M13. New and scheduled videos; Ask AI reads the app
+
+Ask AI did not see a video that was just uploaded as private and scheduled: the post list skipped posts without
+analytics, the collector did not read privacy or the publish time, and Ask AI only got the weekly summary. Now
+the app reads them, and Ask AI gets everything the app knows (BLUEPRINT 8.4, 19.1).
+
+- [x] M13.1 The YouTube collector reads `status` and `statistics`: privacy, scheduled publish time, and live
+  view, like, and comment counts (migration 5).
+- [x] M13.2 The post list includes posts without analytics (status scheduled, private, unlisted; numbers
+  unknown); the weekly summary's top and weakest lists still only use posts with analytics.
+- [x] M13.3 Ask AI reads the app: new and scheduled posts with title, description, and tags; every post; the
+  posts the question names; pending proposals; past results; the latest report; new comments; data
+  freshness; the app manual and the app's state (account status, AI settings and spend, Telegram and cloud
+  setup, version), without secrets. It reviews scheduled videos and pasted drafts, and answers questions
+  about the app itself.
+- [x] M13.4 Ask AI collects new data first when the last collection is older than `ai.chat_refresh_minutes`
+  (15); the note it gets has no error details.
+- [x] M13.5 UI: status labels and "Views now" on Content, "New and scheduled" on Overview with "Check with Ask
+  AI", "Before you publish" question ideas, the refresh setting in Settings > AI. MCP `summary` and `post`
+  show status and upcoming posts.
+- [x] M13.6 Tests (`tests/test_new_videos.py`) and docs.
+- [ ] M13.7 Rama asks Ask AI to check a private, scheduled upload and gets a review of its title, description,
+  and tags.
+
+Done when: Ask AI reviews a private, scheduled video before it goes public.

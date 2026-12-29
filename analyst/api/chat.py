@@ -25,8 +25,10 @@ class Question(BaseModel):
 def ask(body: Question, c: Conn):
     if not registry.available(c):
         raise HTTPException(503, registry.not_ready_message(c))
+    config = settings.all(c)
+    note = chat.refresh_if_stale(c, config)  # new uploads and live counts before the answer
     try:
-        msg = chat.answer(c, settings.all(c), body.message, "web")
+        msg = chat.answer(c, config, body.message, "web", refresh_note=note)
     except registry.AIError as e:
         raise HTTPException(502, str(e)) from None
     return {"answer": msg["content"], "message": msg}

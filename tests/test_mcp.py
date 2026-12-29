@@ -55,7 +55,9 @@ def test_summary_is_the_report_data(path):
     out = mcp_server.summary(today=TODAY)
     with _conn(path) as c:
         expected = metrics.build_summary(c, settings.all(c), TODAY)
+        upcoming = metrics.new_and_upcoming(c, TODAY)
     assert out.pop("last_collect") is None and "note" not in out
+    assert out.pop("new_and_upcoming") == upcoming
     assert out == expected
 
 
