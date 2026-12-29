@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { api, CLOUD, fmt, fmtDate, fmtInt, fmtUsd, PLATFORM_LABEL, type Daily, type Post, type Proposal, type Summary } from "../api";
 import { DailyBars, RetentionRow, TrendLine } from "../components/charts";
 import { Icon, PlatformIcon, PlatformName } from "../components/icons";
-import { Button, Card, Empty, ErrorNote, Loading, Meter, PageHeader, StatTile, useApi } from "../components/ui";
+import { Button, Card, Empty, ErrorNote, Loading, Meter, PageHeader, PostStatus, StatTile, useApi } from "../components/ui";
 
 const TRAFFIC: Record<string, string> = {
   YT_SEARCH: "YouTube search",
@@ -63,6 +63,62 @@ function ShareBars({ rows, labels }: { rows: { name: string; views_pct: number }
   );
 }
 
+// Same rule as metrics.new_and_upcoming: scheduled; private or unlisted uploads from the last 30 days;
+// public posts from the last 3 days.
+function isNewOrUpcoming(p: Post): boolean {
+  if (p.status === "scheduled") return true;
+  if (p.status === "private" || p.status === "unlisted") {
+    return !!p.published_at && Date.now() - Date.parse(p.published_at) <= 30 * 86_400_000;
+  }
+  return p.age_days !== null && p.age_days <= 3;
+}
+
+function newAndUpcoming(posts: Post[], platform: string): Post[] {
+  const mine = posts.filter((p) => p.platform === platform && isNewOrUpcoming(p));
+  const scheduled = mine.filter((p) => p.status === "scheduled")
+    .sort((a, b) => (a.scheduled_for ?? "").localeCompare(b.scheduled_for ?? ""));
+  const others = mine.filter((p) => p.status !== "scheduled")
+    .sort((a, b) => (b.published_at ?? "").localeCompare(a.published_at ?? ""));
+  return [...scheduled, ...others].slice(0, 6);
+}
+
+function checkPrompt(p: Post): string {
+  return p.status === "scheduled" || p.status === "private" || p.status === "unlisted"
+    ? `Check my video "${p.title}" before it goes public: title, description, tags, length, and publish time.`
+    : `How is my new video "${p.title}" doing so far, and what should I change?`;
+}
+
+function UpcomingList({ posts }: { posts: Post[] }) {
+  return (
+    <ul className="divide-y divide-black/5 dark:divide-white/5">
+      {posts.map((p) => (
+        <li key={p.post_id} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-medium" title={p.title}>{p.title}</p>
+            <p className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
+              <PostStatus post={p} />
+              {!p.status || p.status === "public" ? (p.age_days === 0 ? "Published today" : `Published ${p.age_days} days ago`) : null}
+              <span>{p.format === "long" ? "Long video" : p.format === "short" ? "Short" : "Clip"} · {fmt(p.duration_min, 0)} min</span>
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-4">
+            <div className="text-right">
+              <p className="text-sm font-semibold tabular-nums">{fmtInt(p.views_now ?? p.views_total)}</p>
+              <p className="text-xs text-[var(--text-secondary)]">{p.views_now != null ? "views now" : "views"}</p>
+            </div>
+            {!CLOUD && (
+              <Link to={`/ask?q=${encodeURIComponent(checkPrompt(p))}`}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-black/10 px-3 py-1.5 text-xs font-medium hover:bg-black/5 dark:border-white/15 dark:hover:bg-white/5">
+                <Icon name="bulb" className="h-3.5 w-3.5" />Check with Ask AI
+              </Link>
+            )}
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** One block per platform: its logo and name on top, then its cards. */
 function PlatformSection({ platform, detail, children }: { platform: string; detail?: string; children: ReactNode }) {
   return (
@@ -81,6 +137,7 @@ export default function Overview() {
   const summary = useApi<Summary>("/summary");
   const daily = useApi<Daily[]>("/daily?days=90");
   const props = useApi<Proposal[]>("/proposals");
+  const posts = useApi<Post[]>("/posts");
   const [msg, setMsg] = useState<string | null>(null);
 
   async function collect() {
@@ -159,6 +216,12 @@ export default function Overview() {
           {[...s.accounts].sort((a, b) => Number(b.platform === "youtube") - Number(a.platform === "youtube")).map((a) => (
             <PlatformSection key={a.platform + a.account} platform={a.platform}
               detail={a.data_until ? `Data through ${fmtDate(a.data_until)}` : undefined}>
+              {newAndUpcoming(posts.data ?? [], a.platform).length > 0 && (
+                <Card title="New and scheduled" icon={<Icon name="clock" />}>
+                  <p className="-mt-1 mb-2 text-xs text-[var(--text-secondary)]">Not public yet, or published in the last 3 days. Ask AI can review them before they go live.</p>
+                  <UpcomingList posts={newAndUpcoming(posts.data ?? [], a.platform)} />
+                </Card>
+              )}
               {a.platform === "youtube" && yt?.monetization_progress && (
                 <Card title="Monetization progress" icon={<Icon name="target" />}>
                   <div className="grid gap-6 md:grid-cols-2">

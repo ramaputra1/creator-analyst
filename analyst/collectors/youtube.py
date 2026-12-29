@@ -168,6 +168,41 @@ def _thumbnail(snippet: dict) -> str | None:
     return None
 
 
+def _count(stats: dict, key: str) -> int | None:
+    """The Data API sends counters as strings, and leaves one out when the owner hides it."""
+    value = stats.get(key)
+    return int(value) if value not in (None, "") else None
+
+
+def video_row(v: dict, account: str, now: str) -> dict:
+    """One `videos` resource (parts snippet, contentDetails, status, statistics) as a `posts` row.
+
+    A video that was never public (private, unlisted, or scheduled) has its upload time in publishedAt;
+    status.publishAt is set only while the video is private and scheduled."""
+    dur = parse_iso_duration(v["contentDetails"].get("duration", ""))
+    status = v.get("status") or {}
+    stats = v.get("statistics") or {}
+    return {
+        "platform": PLATFORM,
+        "post_id": v["id"],
+        "account": account,
+        "title": v["snippet"]["title"],
+        "published_at": v["snippet"]["publishedAt"],
+        "duration_sec": dur,
+        "format": "short" if dur <= SHORTS_MAX_SEC else "long",
+        "url": f"https://www.youtube.com/watch?v={v['id']}",
+        "description": v["snippet"].get("description", ""),
+        "tags": ", ".join(v["snippet"].get("tags", [])),
+        "thumbnail_url": _thumbnail(v["snippet"]),
+        "privacy": status.get("privacyStatus"),
+        "publish_at": status.get("publishAt"),
+        "live_views": _count(stats, "viewCount"),
+        "live_likes": _count(stats, "likeCount"),
+        "live_comments": _count(stats, "commentCount"),
+        "live_at": now,
+    }
+
+
 class YouTubeCollector:
     def __init__(self, conn: sqlite3.Connection, creds: Credentials | None = None, today: dt.date | None = None):
         self.conn = conn
@@ -197,7 +232,8 @@ class YouTubeCollector:
                 break
         videos = []
         for i in range(0, len(ids), 50):
-            resp = self.data.videos().list(part="snippet,contentDetails", id=",".join(ids[i : i + 50])).execute()
+            resp = self.data.videos().list(part="snippet,contentDetails,status,statistics",
+                                           id=",".join(ids[i : i + 50])).execute()
             videos += resp.get("items", [])
         return videos
 
@@ -214,21 +250,9 @@ class YouTubeCollector:
 
         # 1. Video metadata
         videos = self.videos(ch["contentDetails"]["relatedPlaylists"]["uploads"])
+        now = db.now()
         for v in videos:
-            dur = parse_iso_duration(v["contentDetails"].get("duration", ""))
-            db.upsert_post(self.conn, {
-                "platform": PLATFORM,
-                "post_id": v["id"],
-                "account": self.account,
-                "title": v["snippet"]["title"],
-                "published_at": v["snippet"]["publishedAt"],
-                "duration_sec": dur,
-                "format": "short" if dur <= SHORTS_MAX_SEC else "long",
-                "url": f"https://www.youtube.com/watch?v={v['id']}",
-                "description": v["snippet"].get("description", ""),
-                "tags": ", ".join(v["snippet"].get("tags", [])),
-                "thumbnail_url": _thumbnail(v["snippet"]),
-            })
+            db.upsert_post(self.conn, video_row(v, self.account, now))
         if not videos:
             self.conn.commit()
             return {"videos": 0}
@@ -281,8 +305,9 @@ class YouTubeCollector:
                     "key": r[dim], "views": r["views"], "watch_minutes": r["estimatedMinutesWatched"],
                 })
 
-        # 5. Retention curves for the latest long videos
-        longs = sorted((v for v in videos if parse_iso_duration(v["contentDetails"].get("duration", "")) > SHORTS_MAX_SEC),
+        # 5. Retention curves for the latest long videos that viewers can watch (not private or scheduled)
+        longs = sorted((v for v in videos if parse_iso_duration(v["contentDetails"].get("duration", "")) > SHORTS_MAX_SEC
+                        and (v.get("status") or {}).get("privacyStatus") != "private"),
                        key=lambda v: v["snippet"]["publishedAt"], reverse=True)[:RETENTION_VIDEOS]
         for v in longs:
             rows = self.query(startDate=start, endDate=today, dimensions="elapsedVideoTimeRatio",

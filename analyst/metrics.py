@@ -83,7 +83,16 @@ def _eta(remaining: float, per_day: float) -> int | None:
     return round(remaining / per_day)
 
 
+def post_status(post: sqlite3.Row | dict) -> str | None:
+    """public, unlisted, private, or scheduled (private with a publish time); None = the platform does not say."""
+    if post["privacy"] == "private" and post["publish_at"]:
+        return "scheduled"
+    return post["privacy"]
+
+
 def post_table(conn: sqlite3.Connection, platform: str, account: str, today: dt.date) -> list[dict]:
+    """Every post with its numbers. A post without analytics yet (just uploaded, private, or scheduled)
+    is listed too, with its numbers as None."""
     posts = conn.execute(
         "SELECT * FROM posts WHERE platform=? AND account=?", (platform, account)
     ).fetchall()
@@ -92,38 +101,40 @@ def post_table(conn: sqlite3.Connection, platform: str, account: str, today: dt.
         snaps = conn.execute(
             "SELECT * FROM post_snapshots WHERE platform=? AND post_id=? ORDER BY date", (platform, p["post_id"])
         ).fetchall()
-        if not snaps:
-            continue
-        latest = snaps[-1]
-        week_ago = _d(latest["date"]) - dt.timedelta(days=7)
-        base = next((s for s in reversed(snaps) if _d(s["date"]) <= week_ago), None)
-        age = (today - _d(p["published_at"])).days if p["published_at"] else None
-        if base is not None:
-            views_7d = (latest["views"] or 0) - (base["views"] or 0)
-        elif age is not None and age <= 7:
-            views_7d = latest["views"] or 0  # new post: every view happened this week
-        else:
-            views_7d = None  # not enough snapshot history yet
+        latest = dict(snaps[-1]) if snaps else {}  # empty: no analytics yet
+        status = post_status(p)
+        # A scheduled video was never public: its published_at is the upload time, so it has no age yet.
+        age = (today - _d(p["published_at"])).days if p["published_at"] and status != "scheduled" else None
+        views_7d = None  # not enough snapshot history yet
+        if snaps:
+            week_ago = _d(latest["date"]) - dt.timedelta(days=7)
+            base = next((s for s in reversed(snaps) if _d(s["date"]) <= week_ago), None)
+            if base is not None:
+                views_7d = (latest["views"] or 0) - (base["views"] or 0)
+            elif age is not None and age <= 7:
+                views_7d = latest["views"] or 0  # new post: every view happened this week
+        watch, avg_sec = latest.get("watch_minutes"), latest.get("avg_view_sec")
         result.append({
             "post_id": p["post_id"],
             "title": p["title"],
             "format": p["format"],
+            "status": status,
+            "published_at": p["published_at"],
+            "scheduled_for": p["publish_at"] if status == "scheduled" else None,
             "age_days": age,
             "duration_min": round((p["duration_sec"] or 0) / 60, 1),
-            "views_total": latest["views"],
+            "views_total": latest.get("views"),
             "views_7d": views_7d,
+            # Live counters from the platform (YouTube Data API); analytics numbers arrive 2-3 days later.
+            "views_now": p["live_views"],
+            "likes_now": p["live_likes"],
+            "comments_now": p["live_comments"],
             # None = the platform does not report it (shown as "–", never as 0)
-            "watch_hours_total": round(latest["watch_minutes"] / 60, 1) if latest["watch_minutes"] is not None else None,
-            "avg_pct_viewed": latest["avg_view_pct"],
-            "avg_min_viewed": round(latest["avg_view_sec"] / 60, 1) if latest["avg_view_sec"] is not None else None,
-            "avg_view_sec": latest["avg_view_sec"],
-            "likes": latest["likes"],
-            "comments": latest["comments"],
-            "shares": latest["shares"],
-            "saves": latest["saves"],
-            "reach": latest["reach"],
-            "skip_rate": latest["skip_rate"],
-            "subs_gained": latest["subs_gained"],
+            "watch_hours_total": round(watch / 60, 1) if watch is not None else None,
+            "avg_pct_viewed": latest.get("avg_view_pct"),
+            "avg_min_viewed": round(avg_sec / 60, 1) if avg_sec is not None else None,
+            "avg_view_sec": avg_sec,
+            **{k: latest.get(k) for k in ("likes", "comments", "shares", "saves", "reach", "skip_rate", "subs_gained")},
             "campaign_id": p["campaign_id"],
             "url": p["url"],
         })
@@ -227,6 +238,56 @@ def _compact(row: dict) -> dict:
     return {k: v for k, v in row.items() if v is not None and k != "url"}
 
 
+NEW_DAYS = 3  # a public post this many days old or younger counts as new
+UNLISTED_DAYS = 30  # private and unlisted uploads younger than this are shown as not public yet
+
+
+def _text(post: sqlite3.Row, limit: int) -> dict:
+    description = post["description"] or ""
+    return {"description": description[:limit] + (" [...]" if len(description) > limit else ""),
+            "tags": post["tags"] or ""}
+
+
+def post_detail(conn: sqlite3.Connection, platform: str, post_id: str, today: dt.date,
+                description_chars: int = 3000) -> dict | None:
+    """One post's numbers plus its description, tags, and retention points (for the AI to review)."""
+    p = conn.execute("SELECT * FROM posts WHERE platform=? AND post_id=?", (platform, post_id)).fetchone()
+    if not p:
+        return None
+    row = next((r for r in post_table(conn, platform, p["account"], today) if r["post_id"] == post_id), None)
+    detail = {"platform": platform, **(row or {}), **_text(p, description_chars)}
+    curve = next((r for r in retention_points(conn, platform) if r["post_id"] == post_id), None)
+    if curve:
+        detail["audience_remaining_pct"] = curve["audience_remaining_pct"]
+    return detail
+
+
+def new_and_upcoming(conn: sqlite3.Connection, today: dt.date, limit: int = 10) -> list[dict]:
+    """Posts that are not public yet (scheduled; private or unlisted uploads from the last 30 days) and public
+    posts from the last 3 days, with title, description, and tags. Scheduled ones first, by publish time."""
+    found = []
+    for a in conn.execute("SELECT DISTINCT platform, account FROM posts").fetchall():
+        for r in post_table(conn, a["platform"], a["account"], today):
+            uploaded = _d(r["published_at"]) if r["published_at"] else None
+            recent_upload = uploaded is not None and (today - uploaded).days <= UNLISTED_DAYS
+            if (r["status"] == "scheduled"
+                    or (r["status"] in ("private", "unlisted") and recent_upload)
+                    or (r["status"] in (None, "public") and r["age_days"] is not None and r["age_days"] <= NEW_DAYS)):
+                found.append((a["platform"], r))
+    scheduled = sorted((f for f in found if f[1]["status"] == "scheduled"), key=lambda f: f[1]["scheduled_for"])
+    others = sorted((f for f in found if f[1]["status"] != "scheduled"), key=lambda f: f[1]["published_at"] or "",
+                    reverse=True)
+    found = scheduled + others
+    out = []
+    for platform, r in found[:limit]:
+        p = conn.execute("SELECT description, tags FROM posts WHERE platform=? AND post_id=?",
+                         (platform, r["post_id"])).fetchone()
+        out.append(_compact({"platform": platform, **{k: r[k] for k in (
+            "post_id", "title", "status", "scheduled_for", "published_at", "age_days", "format", "duration_min",
+            "views_now", "likes_now", "comments_now", "views_total", "campaign_id")}, **_text(p, 1500)}))
+    return out
+
+
 def build_summary(conn: sqlite3.Connection, config: dict, today: dt.date | None = None) -> dict:
     today = today or dt.date.today()
     targets = config.get("targets", {})
@@ -234,7 +295,8 @@ def build_summary(conn: sqlite3.Connection, config: dict, today: dt.date | None 
     summary = {"report_date": today.isoformat(), "accounts": []}
     for a in accounts:
         acc = account_summary(conn, a["platform"], a["account"], today, targets)
-        posts = post_table(conn, a["platform"], a["account"], today)
+        # Only posts with analytics: new and scheduled ones are listed separately (new_and_upcoming).
+        posts = [p for p in post_table(conn, a["platform"], a["account"], today) if p["views_total"] is not None]
         acc["top_posts_7d"] = [_compact(p) for p in posts[:5]]
         # Weakest = posts from the last 28 days with the smallest view growth (older posts naturally slow down).
         rest = [p for p in posts[5:] if p["views_7d"] is not None and (p["age_days"] or 0) <= 28]

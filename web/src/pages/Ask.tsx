@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useSearchParams } from "react-router-dom";
 import Markdown from "react-markdown";
 import { api, CLOUD, fmtCost, fmtDateTime, type ChatMessage } from "../api";
 import { Icon } from "../components/icons";
@@ -6,6 +7,10 @@ import { Button, ErrorNote, ExternalLink, Loading, Note, PageHeader, useApi } fr
 
 // Starter questions, grouped by what Rama wants to know. A click puts the text in the box to edit or send.
 const IDEAS: { topic: string; prompts: string[] }[] = [
+  { topic: "Before you publish", prompts: [
+    "Check my newest upload before it goes public: title, description, tags, length, and publish time.",
+    "Review this draft before I upload it. Title: … Description: … Tags: …",
+  ] },
   { topic: "This week", prompts: [
     "Summarize this week in 3 points: what went up, what went down, and why. Mark guesses.",
     "Which video grew fastest this week, and what made it different?",
@@ -30,6 +35,7 @@ const IDEAS: { topic: string; prompts: string[] }[] = [
 
 const TIPS = [
   "Name the video or the time range you mean.",
+  "Paste a draft title, description, or tags to get them checked before you upload.",
   "Ask for facts and guesses separately.",
   "Ask for 3 options, then pick one and ask for more.",
   "You can ask in any language.",
@@ -72,8 +78,18 @@ export default function Ask() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [showIdeas, setShowIdeas] = useState(false);
+  const [params, setParams] = useSearchParams();
   const end = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLInputElement>(null);
+
+  // "Check with Ask AI" on Overview opens this page with the question in ?q=, ready to edit or send.
+  useEffect(() => {
+    const q = params.get("q");
+    if (!q) return;
+    setText(q.slice(0, 4000));
+    setParams({}, { replace: true });
+    box.current?.focus();
+  }, [params, setParams]);
 
   useEffect(() => {
     void end.current?.scrollIntoView({ block: "end" }); // newer browsers return a Promise here; an effect must not
@@ -114,7 +130,7 @@ export default function Ask() {
 
   return (
     <div className="flex h-[calc(100vh-9rem)] flex-col md:h-[calc(100vh-4rem)]">
-      <PageHeader title="Ask the AI analyst" subtitle="Answers are based on your account data. Conversations from Telegram show up here too." />
+      <PageHeader title="Ask the AI analyst" subtitle="The AI reads your account data and the app: new and scheduled videos, every post, proposals, reports, and comments. Conversations from Telegram show up here too." />
       <div className="flex-1 space-y-3 overflow-y-auto rounded-xl border border-black/5 bg-[var(--surface)] p-4 dark:border-white/5">
         {!msgs.length && !CLOUD && (
           <div className="space-y-4">
@@ -136,7 +152,7 @@ export default function Ask() {
             </div>
           </div>
         ))}
-        {busy && <p className="text-sm text-[var(--text-secondary)]">The AI is reading your data…</p>}
+        {busy && <p className="text-sm text-[var(--text-secondary)]">Checking for new data, then the AI reads it…</p>}
         <div ref={end} />
       </div>
       {err && <div className="mt-2"><ErrorNote message={err} /></div>}

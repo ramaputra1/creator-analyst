@@ -50,10 +50,18 @@ export type Post = {
   post_id: string;
   title: string;
   format: string;
+  /** public, unlisted, private, scheduled; null when the platform does not say */
+  status?: "public" | "unlisted" | "private" | "scheduled" | null;
+  published_at?: string | null;
+  scheduled_for?: string | null;
   age_days: number | null;
   duration_min: number;
   views_total: number | null;
   views_7d: number | null;
+  /** live counters from the platform; analytics numbers arrive 2-3 days later */
+  views_now?: number | null;
+  likes_now?: number | null;
+  comments_now?: number | null;
   watch_hours_total: number | null;
   avg_pct_viewed: number | null;
   avg_view_sec: number | null;
@@ -252,6 +260,7 @@ export type SettingsValues = {
   "ai.model_chat": string;
   "ai.effort": string;
   "ai.monthly_budget_usd": number;
+  "ai.chat_refresh_minutes": number;
   "ai.ollama_url": string;
   targets: { yt_watch_hours_12m: number; yt_subscribers: number };
   alerts: { spike_x_median: number; drop_x_median: number; min_daily_views: number };

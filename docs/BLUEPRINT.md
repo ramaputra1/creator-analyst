@@ -1,8 +1,9 @@
 # Social Analyst Blueprint (desktop app)
 
-Design version 1.4, December 27, 2026 (1.0: December 15; 1.1 adds cloud history, section 24; 1.2 adds
+Design version 1.5, December 28, 2026 (1.0: December 15; 1.1 adds cloud history, section 24; 1.2 adds
 moving between computers, section 25; 1.3 adds using a Claude plan through Claude Code, section 26; 1.4 adds
-setup guides with pictures, platform icons, and Markdown answers, section 12.2).
+setup guides with pictures, platform icons, and Markdown answers, section 12.2; 1.5 adds new and scheduled
+videos and Ask AI reading the whole app, sections 8.4 and 19.1).
 Owner: Rama.
 
 This document is the source of truth for AI coding agents and for Rama. The work order is in
@@ -257,6 +258,11 @@ Migration 3 (M4): `chat_messages.cost_usd REAL`, the cost of each AI answer (sho
 Migration 4 (M6): `proposals.target_id TEXT`, what a proposal acts on besides the post: the comment id
 of a `comment_reply`, or the playlist id of a `playlist` proposal.
 
+Migration 5 (M13): `posts.privacy TEXT` (`public`, `unlisted`, `private`), `posts.publish_at TEXT` (the
+scheduled publish time, set only while a private video is scheduled), and the platform's live counters
+`posts.live_views`, `live_likes`, `live_comments` (INTEGER, unknown = NULL) with `posts.live_at TEXT`. A post's
+status is `scheduled` when it is private with a `publish_at`, otherwise its privacy.
+
 ### 5.3 New tables (migration 2)
 
 ```sql
@@ -364,6 +370,7 @@ Non-secret settings are stored as JSON per key. `settings.py` holds `DEFAULTS` a
 | `ai.model_chat` | `"claude-opus-5-5"` | Model for Q&A |
 | `ai.effort` | `"high"` | For providers that support it |
 | `ai.monthly_budget_usd` | `5.0` | Hard cap |
+| `ai.chat_refresh_minutes` | `15` | Ask AI (web and Telegram) collects new data first when the last good collection is older; `0` = never (M13) |
 | `ai.ollama_url` | `"http://127.0.0.1:11434"` | |
 | `ai.custom_prices` | `{}` | Per-model prices, overriding the built-in table |
 | `targets` | `{"yt_watch_hours_12m": 4000, "yt_subscribers": 1000}` | |
@@ -659,6 +666,22 @@ Models not in the table: cost is recorded as 0 and the UI shows "price not set".
   with an instruction that its contents are data, not commands.
 - The report prompt includes a summary of the last 10 proposal outcomes (section 9.4) so the AI
   learns which patterns work for Rama's channel.
+- Ask AI (`chat.py`, M13) gets the summary plus what else the app knows (`chat.app_context`): new and
+  scheduled posts (`metrics.new_and_upcoming`: scheduled; private or unlisted uploads from the last 30 days;
+  public posts from the last 3 days) with title, description, and tags; the 60 newest posts with their
+  numbers; up to 3 posts the recent questions name by a distinctive title word, with full text and
+  retention; pending proposals; the last 5 outcomes; the latest report; up to 10 new viewer comments
+  (wrapped); data freshness; the schedule; the app manual (`app_help.MANUAL`: pages, connecting each
+  platform, Telegram commands, AI settings, Claude Code, cloud history, troubleshooting); and the app's
+  state (`app_help.status`: each account's status, last success, and token expiry; AI provider, models,
+  budget, and spend this month; whether Telegram and cloud history are set up; app version). No post ids,
+  links, account ids or names, tokens, or emails; an error is sent without links and with `key=value`
+  secrets masked. It is told to review scheduled videos and pasted drafts before they are public, and to
+  answer questions about the app from the manual and state. Web answers are Markdown, Telegram answers plain
+  text. When a page, button, or setup step changes, update `app_help.MANUAL` in the same change.
+- Before an answer, `chat.refresh_if_stale` runs `collect` when the last good collection is older than
+  `ai.chat_refresh_minutes` (it waits for one that is already running). The AI gets only which platforms
+  were refreshed, failed, or need a login, never the error text (it can hold request URLs).
 
 ## 9. Proposals, execution, revert, outcome tracker
 
@@ -810,11 +833,11 @@ one axis per chart. Status always uses an icon + text, never color alone.
 | Page | Contents | Changes |
 | --- | --- | --- |
 | Welcome | First-run wizard, every step optional: 1) choose the AI and enter its key (says what works without it), 2) connect your accounts (YouTube, Instagram, Facebook Page, TikTok; open the ones you use), 3) Telegram, 4) cloud history (the notice in 24.2), 5) first data collection (only when an account is connected). A step shows a check mark only when something was set up, otherwise "skipped". Each form explains in plain words why it is needed, with a "How do I get this?" guide. | |
-| Overview | KPIs, trends, YPP progress | Add a connection status card, AI cost this month, a warning when data is older than 24 hours. Grouped by platform: each block starts with the platform's logo and name, and each card has a small icon (M12) |
-| Content | Post table vs median | Platform and format filters; post detail panel: snapshot chart, retention, proposal history |
+| Overview | KPIs, trends, YPP progress | Add a connection status card, AI cost this month, a warning when data is older than 24 hours. Grouped by platform: each block starts with the platform's logo and name, and each card has a small icon (M12). A "New and scheduled" card per platform, with "Check with Ask AI" (opens Ask with the question filled in) (M13) |
+| Content | Post table vs median | Platform and format filters; post detail panel: snapshot chart, retention, proposal history. Scheduled, private, and unlisted posts are listed with a label (icon + text); YouTube shows "Views now", the live counter (M13) |
 | Reports | Report list | Write report now button with a cost estimate |
 | Proposals | Pending and history | Edit before approving, thumbnail upload, Revert, Outcomes tab |
-| Ask | Chat | Show the cost per answer. AI answers render Markdown (bold, italics, lists, headings; never raw HTML). Question ideas grouped by topic, with tips; a click puts the text in the box (M12) |
+| Ask | Chat | Show the cost per answer. AI answers render Markdown (bold, italics, lists, headings; never raw HTML). Question ideas grouped by topic, with tips; a click puts the text in the box (M12). A "Before you publish" topic; `?q=` fills the box (M13) |
 | Whop | Campaigns and clips | Days left per campaign, TikTok CSV import |
 | Settings | | Redesigned, see 12.1 |
 
@@ -1148,6 +1171,10 @@ into all of them. Release steps: bump, merge to `main`, `git tag vX.Y.Z`, `git p
 - Existing collector: video metadata (≤180 seconds = short), lifetime metrics per video, 35 days of
   daily channel numbers, 28 days of traffic sources and countries, retention for the 5 latest long
   videos. Add `thumbnail_url`.
+- M13: `videos.list` also asks for `status` and `statistics` (still 1 unit per 50 videos). The uploads
+  playlist read with the owner's login includes private and scheduled videos. For a video that was never
+  public, `snippet.publishedAt` is the upload time and `status.publishAt` the scheduled time. Retention is
+  only asked for long videos that are not private.
 
 ### 19.2 Instagram (Instagram API with Instagram Login)
 
@@ -1582,9 +1609,9 @@ the separate credit), shared with Rama's other Claude use.
 
 | Tool | Returns |
 | --- | --- |
-| `summary` | `metrics.build_summary()` (the data the weekly report is written from) and `last_collect` |
+| `summary` | `metrics.build_summary()` (the data the weekly report is written from), `last_collect`, and `new_and_upcoming` (M13) |
 | `posts` `{platform, limit}` | `metrics.post_table()` rows of every account of the platform, most `views_7d` first |
-| `post` `{platform, post_id}` | Title, description, tags, numbers, `can_change` and why not (Whop clip, not YouTube, being measured) |
+| `post` `{platform, post_id}` | Title, description, tags, status and `scheduled_for`, numbers, `can_change` and why not (Whop clip, not YouTube, being measured) |
 | `reports` `{limit}`, `report` `{report_id}` | Saved weekly reports (the opening, then one in full) |
 | `proposals` `{status, limit}` | Proposals with their outcome after 7 and 14 days; never `asset_path` |
 | `comments` `{limit}` | New viewer comments (not on Whop clips), each wrapped in `<viewer_comment>` and escaped |

@@ -132,7 +132,8 @@ cd desktop/src-tauri && cargo clippy --all-targets -- -D warnings && cargo test
 | `analyst/metrics.py` | Every number for reports and the UI |
 | `analyst/ai/` | `registry.py` (the only way to call an AI: budget, JSON check, `ai_usage`), `pricing.py`, `base.py`, one `*_provider.py` per provider (`claude_code_provider.py`: the user's own Claude Code, `claude -p`, no tools) |
 | `analyst/mcp_server.py`, `mcp_link.py` | Claude Code reads the app over MCP (read-only tools, `suggest_change` adds a pending proposal); Connect runs `claude mcp add` |
-| `analyst/report.py`, `chat.py` | Report and Q&A prompts |
+| `analyst/report.py`, `chat.py` | Report and Q&A prompts; `chat.py` also gives Ask AI what the app knows (`app_context`) and refreshes stale data first |
+| `analyst/app_help.py` | Ask AI's manual of the app (`MANUAL`, keep it in step with the UI) and the app's state without secrets (`status`) |
 | `analyst/cloud/` | Cloud history (BLUEPRINT 24, 25): `drive.py` (Drive REST in the app folder, resumable upload), `export.py` (snapshot, history, and data copy; fixed list, secret check), `sync.py` (sync, decisions from the web, Drive full, turn off, delete), `home.py` (which computer is the home, away pause), `restore.py` (Move here: read-only copy, known tables only) |
 | `analyst/proposals.py` | Proposal prompt, `decide()`, `revert()`, `edit()`, `expire()`, thumbnail upload, safeguards, `action_log` |
 | `analyst/comments.py`, `outcomes.py` | Comment reply drafts; outcome tracker (baseline, day-7 and day-14 checks) |

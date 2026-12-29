@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
 import { fmt, fmtInt, PLATFORM_LABEL, type Post } from "../api";
 import { PlatformIcon } from "../components/icons";
-import { Card, Empty, ErrorNote, ExternalLink, Loading, PageHeader, useApi } from "../components/ui";
+import { Card, Empty, ErrorNote, ExternalLink, Loading, PageHeader, PostStatus, useApi } from "../components/ui";
 
-type Key = "title" | "age_days" | "views_total" | "views_7d" | "ratio_vs_median" | "avg_pct_viewed" | "watch_hours_total"
+type Key = "title" | "age_days" | "views_total" | "views_7d" | "views_now" | "ratio_vs_median" | "avg_pct_viewed" | "watch_hours_total"
   | "avg_view_sec" | "likes" | "comments" | "shares" | "saves" | "reach" | "skip_rate";
 type Col = { key: Key; label: string; num?: boolean; show?: (p: Post) => string };
 
@@ -18,6 +18,7 @@ const BASE: Col[] = [
   { key: "ratio_vs_median", label: "vs median", num: true, show: (p) => (p.ratio_vs_median === null ? "–" : `${fmt(p.ratio_vs_median, 2)}×`) },
 ];
 const C: Record<string, Col> = {
+  views_now: { key: "views_now", label: "Views now", num: true, show: (p) => fmtInt(p.views_now) },
   avg_pct_viewed: { key: "avg_pct_viewed", label: "% viewed", num: true, show: (p) => pct(p.avg_pct_viewed) },
   watch_hours_total: { key: "watch_hours_total", label: "Watch hours", num: true, show: (p) => (p.watch_hours_total === null ? "–" : fmt(p.watch_hours_total, 1)) },
   avg_view_sec: { key: "avg_view_sec", label: "Avg watch", num: true, show: (p) => sec(p.avg_view_sec) },
@@ -31,7 +32,7 @@ const C: Record<string, Col> = {
 // Each platform reports different numbers: show the ones it has.
 const EXTRA: Record<string, Col[]> = {
   all: [C.likes, C.comments, C.shares],
-  youtube: [C.avg_pct_viewed, C.watch_hours_total, C.likes],
+  youtube: [C.views_now, C.avg_pct_viewed, C.watch_hours_total, C.likes],
   instagram: [C.reach, C.avg_view_sec, C.skip_rate, C.likes, C.saves, C.shares],
   facebook: [C.avg_view_sec, C.watch_hours_total],
   tiktok: [C.likes, C.comments, C.shares, C.saves],
@@ -66,7 +67,7 @@ export default function Content() {
 
   return (
     <>
-      <PageHeader title="Content" subtitle="Every video and clip. Click a column header to sort. “vs median” compares 7-day views with recent posts of the same format." />
+      <PageHeader title="Content" subtitle="Every video and clip, including scheduled and private ones. Click a column header to sort. “vs median” compares 7-day views with recent posts of the same format. “Views now” is YouTube’s live counter; the other numbers arrive 2–3 days later." />
       <div className="mb-4 flex flex-wrap gap-2">
         <input placeholder="Search titles…" value={q} onChange={(e) => setQ(e.target.value)} className={`${select} min-w-56 flex-1 sm:flex-none`} />
         <select value={platform} onChange={(e) => setPlatform(e.target.value)} className={select} aria-label="Platform">
@@ -100,10 +101,11 @@ export default function Content() {
                   <tr key={`${p.platform}-${p.post_id}`} className="hover:bg-black/[0.02] dark:hover:bg-white/[0.03]">
                     <td className="max-w-md px-4 py-2.5">
                       {p.url ? <ExternalLink href={p.url} className="font-medium hover:underline">{p.title}</ExternalLink> : <span className="font-medium">{p.title}</span>}
-                      <p className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+                      <p className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-secondary)]">
                         <PlatformIcon platform={p.platform!} className="h-3.5 w-3.5" />
                         {PLATFORM_LABEL[p.platform!] ?? p.platform} · {FORMAT[p.format] ?? p.format}
                         {p.campaign_id ? ` · campaign ${p.campaign_id}` : ""}
+                        <PostStatus post={p} />
                       </p>
                     </td>
                     {cols.slice(1).map((c) => (

@@ -104,7 +104,7 @@ function AiSection({ settings, secrets, onSaved, reloadSecrets }: {
   settings: SettingsValues; secrets: SecretStatus | null;
   onSaved: (s: SettingsValues) => void; reloadSecrets: () => void;
 }) {
-  const d = useDraft(settings, ["ai.provider", "ai.model_report", "ai.model_chat", "ai.effort", "ai.monthly_budget_usd", "ai.ollama_url"], onSaved);
+  const d = useDraft(settings, ["ai.provider", "ai.model_report", "ai.model_chat", "ai.effort", "ai.monthly_budget_usd", "ai.chat_refresh_minutes", "ai.ollama_url"], onSaved);
   const providers = useApi<AiProviders>("/ai/providers");
   const usage = useApi<AiUsage>("/ai/usage");
   const provider = d.draft["ai.provider"] as AiProviderName;
@@ -196,6 +196,10 @@ function AiSection({ settings, secrets, onSaved, reloadSecrets }: {
             <Field label="Monthly budget (USD)" hint="AI calls stop when the next call would go over it. You get one Telegram message per month.">
               <TextInput type="number" min={0} step="any" value={d.draft["ai.monthly_budget_usd"]}
                 onChange={(v) => d.set("ai.monthly_budget_usd", num(v))} />
+            </Field>
+            <Field label="Fresh data for Ask AI (minutes)" hint="Before answering, the app collects new data when the last collection is older than this, so new uploads and live view counts are included. 0 = never.">
+              <TextInput type="number" min={0} step={1} value={d.draft["ai.chat_refresh_minutes"]}
+                onChange={(v) => d.set("ai.chat_refresh_minutes", Math.round(num(v)))} />
             </Field>
             <SaveRow dirty={d.dirty} saving={d.saving} onSave={async () => { await d.save(); refresh(); }} msg={d.msg} />
             <div className="flex flex-wrap items-center gap-3 border-t border-black/5 pt-4 dark:border-white/10">
